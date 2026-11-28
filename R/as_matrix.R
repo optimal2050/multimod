@@ -478,9 +478,17 @@
   # reference solution this backend is checked against.
   if (!is.finite(defv)) defv <- 0
 
+  # `n` and `sum` identify what was read: the build's record of its symbols
   pp <- list(
     defv = defv, first = NULL, cols = character(), keys = character(),
-    lk = NULL, wild = NULL
+    lk = NULL, wild = NULL, n = nrow(dat),
+    sum = if ("value" %in% names(dat)) {
+      sum(as.numeric(dat$value))
+    } else if (nrow(dat) == 1L && ncol(dat) == 1L && is.numeric(dat[[1L]])) {
+      as.numeric(dat[[1L]]) # a scalar
+    } else {
+      NA_real_
+    }
   )
   if (nrow(dat) && "value" %in% names(dat)) {
     pp$first <- as.numeric(dat$value[1])
@@ -1831,6 +1839,32 @@ NULL
   ctx
 }
 
+#' The parameters and mappings a build has read, as symbols with counts
+#'
+#' @return A data.frame (kind, name, rows, sum): the stored rows of each and,
+#'   for a parameter, the sum of its values.
+#' @keywords internal
+#' @noRd
+.mx_symbols_read <- function(ctx) {
+  p <- ctx$param_cache
+  m <- ctx$map_cache
+  out <- rbind(
+    data.frame(
+      kind = rep("parameter", length(p)), name = as.character(names(p)),
+      rows = vapply(p, function(e) as.numeric(e$n %||% 0), numeric(1)),
+      sum = vapply(p, function(e) as.numeric(e$sum %||% NA_real_), numeric(1)),
+      stringsAsFactors = FALSE
+    ),
+    data.frame(
+      kind = rep("mapping", length(m)), name = as.character(names(m)),
+      rows = vapply(m, function(e) as.numeric(NROW(e)), numeric(1)),
+      sum = rep(NA_real_, length(m)), stringsAsFactors = FALSE
+    )
+  )
+  rownames(out) <- NULL
+  out[order(out$kind, out$name), , drop = FALSE]
+}
+
 #' Extract (row, column, coefficient) triplets from a model
 #'
 #' Walks each equation's AST set-at-a-time and returns the LP matrix entries
@@ -2045,6 +2079,7 @@ build_triplets <- function(model, col_index = NULL, row_index = NULL,
   attr(out, "native") <- native
   attr(out, "lower_why") <- ctx$lower_why
   attr(out, "native_stats") <- ctx$native_stats
+  attr(out, "symbols") <- .mx_symbols_read(ctx)
   if (length(ctx$subst)) attr(out, "ctx") <- ctx
   out
 }

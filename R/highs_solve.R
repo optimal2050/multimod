@@ -391,7 +391,10 @@ solve_highs <- function(model, lp = NULL, attach = TRUE, control = list(),
 #'   rows and an emit pass that applies the substitution. `lp` cannot be
 #'   given with `stream = TRUE`.
 #' @param buckets Integer; with `stream = TRUE`, the number of bucket files
-#'   (one is read back into memory at a time).
+#'   (one is read back into memory at a time). A streamed build also writes
+#'   `<base>_symbols.csv` beside the index tables: the parameters and mappings
+#'   it read, with their stored rows and the sum of each parameter's values,
+#'   and the rows of each equation and columns of each variable it built.
 #' @param substitute Character vector of definition equations to substitute
 #'   while the matrix is built (`stream = TRUE` only). A definition is an
 #'   equality whose domain is the index set of one of its variables, linear
@@ -403,6 +406,15 @@ solve_highs <- function(model, lp = NULL, attach = TRUE, control = list(),
 #'   [objective_chain()]): the objective is then written on the columns the
 #'   definitions resolve to, and its constant part, kept beside the index
 #'   tables (`<base>_objective.csv`), is added back by [read_mps_solution()].
+#'   A tuple whose definition does not imply the variable's lower bound keeps
+#'   its row and column. `<base>_subst/manifest.csv` counts, per definition,
+#'   its tuples (`rows`), entries (`nnz`) and the tuples it leaves at zero
+#'   (`zero`); with `verbose = TRUE` a definition that is zero on every tuple
+#'   of a member of its first index is reported. After the file is written, a sample of each
+#'   definition's rows is evaluated from the equation as declared against the
+#'   written definitions, and a row that does not hold stops the build and
+#'   removes the file (`options(multimod.subst_check = )` sets the sample per
+#'   definition, 1000 by default, `0` for none).
 #'   Defaults to `getOption("multimod.substitute")`.
 #'
 #' @return Invisibly, a list of the paths written.
@@ -616,10 +628,13 @@ write_mps <- function(model, file, index_dir = dirname(file), lp = NULL,
     )
   }
   # the definitions evaluated over their domains, for the decode
+  symbols <- NULL
   export <- function(tr) {
+    symbols <<- attr(tr, "symbols")
     if (!length(subst)) {
       return(invisible())
     }
+    on.exit(symbols <<- .mx_symbols_read(attr(tr, "ctx")), add = TRUE)
     if (verbose) message(format(Sys.time(), "[%H:%M:%S] "), "writing the substituted definitions")
     .mx_subst_export(attr(tr, "ctx"), as.numeric(col_index$lo), subst_dir, format, ztol,
       verbose = verbose
@@ -734,6 +749,34 @@ write_mps <- function(model, file, index_dir = dirname(file), lp = NULL,
       offset = ob$offset, flattened = flattened
     )
   )
+  # what the build read, for telling two matrices of one scenario apart
+  if (!is.null(symbols)) {
+    # with the rows of each equation and the columns of each variable, as
+    # built (before the presolve)
+    counted <- function(kind, sym) {
+      n <- table(as.character(sym))
+      data.frame(
+        kind = rep(kind, length(n)), name = names(n), rows = as.numeric(n),
+        sum = rep(NA_real_, length(n)), stringsAsFactors = FALSE
+      )
+    }
+    symbols <- rbind(symbols, counted("equation", row_index$symbol), counted("variable", col_index$symbol))
+    utils::write.csv(symbols, file.path(index_dir, paste0(base, "_symbols.csv")), row.names = FALSE)
+  }
+  n_check <- as.integer(getOption("multimod.subst_check", 1000L))
+  if (length(subst) && n_check > 0L) {
+    if (verbose) message(format(Sys.time(), "[%H:%M:%S] "), "checking the substituted definitions")
+    tryCatch(
+      .mx_subst_check(model, subst, codes, col_index, subst_dir, format,
+        n = n_check, on_duplicate = on_duplicate, verbose = verbose
+      ),
+      error = function(e) {
+        # a matrix whose definitions do not hold must not be solved
+        unlink(file)
+        stop(e)
+      }
+    )
+  }
   if (verbose) {
     message(
       format(Sys.time(), "[%H:%M:%S] "), "wrote MPS ", file, " (",

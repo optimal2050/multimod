@@ -171,21 +171,41 @@
   lapply(subst, function(s) if (is.null(s$keys)) TRUE else s$keys)
 }
 
-#' Leave out of a self-referring substitution the tuples whose definition
-#' does not imply the variable's lower bound
+#' Leave out of a substitution the tuples whose definition does not imply
+#' the variable's lower bound
 #'
 #' A tuple whose own terms (its flows, not the finer tuples it rolls up)
 #' carry a free column, a negative coefficient or a negative constant would
 #' lose `x >= 0` with its column. Such a tuple keeps its row and its column,
-#' and the tuples rolling it up refer to that column, whose bound holds. The
+#' and the references to it are column lookups, whose bound holds. The
 #' definitions are evaluated once against the column index without the
-#' substituted columns.
+#' substituted columns, before the matrix is built. A plain definition that
+#' refers to a self-referring one is left to the check made when the
+#' definitions are written: evaluating it here would compose the roll-up
+#' twice.
 #' @return `subst` with those tuples removed from `keys` and `rkeys` (their
 #'   number in `kept`), and the variables left with no tuple dropped.
 #' @keywords internal
 #' @noRd
 .mx_subst_restrict <- function(model, subst, codes, verbose = FALSE) {
-  rec <- names(subst)[vapply(subst, function(s) isTRUE(s$recursive) && s$lo == 0, logical(1))]
+  is_rec <- vapply(subst, function(s) isTRUE(s$recursive), logical(1))
+  # the substituted variables a definition refers to, followed through
+  refs <- lapply(subst, function(s) {
+    eq <- model$equations[[s$eq]]
+    vn <- vapply(c(.mx_ast_vars(eq$lhs), .mx_ast_vars(eq$rhs)), function(v) v$name, character(1))
+    setdiff(intersect(vn, names(subst)), s$var)
+  })
+  reaches_rec <- function(x, seen = character()) {
+    for (y in setdiff(refs[[x]], seen)) {
+      if (is_rec[[y]] || reaches_rec(y, c(seen, x))) {
+        return(TRUE)
+      }
+    }
+    FALSE
+  }
+  rec <- names(subst)[vapply(names(subst), function(x) {
+    subst[[x]]$lo == 0 && (is_rec[[x]] || !reaches_rec(x))
+  }, logical(1))]
   if (!length(rec)) {
     return(subst)
   }
@@ -216,7 +236,7 @@
         x, length(bad), sp$n, x
       ))
     }
-    if (!length(keep)) {
+    if (!length(keep) || is.null(sp$keys)) {
       subst[[x]] <- NULL
       next
     }
@@ -594,6 +614,10 @@
     n <- sp$n
     bad <- 0
     nnz <- 0
+    zero <- 0
+    nlev <- length(codes$levels)
+    n_by <- numeric(nlev)
+    z_by <- numeric(nlev)
     for (p in seq_len(max(1L, ceiling(n / chunk)))) {
       r <- seq.int((p - 1L) * chunk + 1L, min(p * chunk, n))
       if (!length(r) || n == 0L) break
@@ -616,6 +640,14 @@
         bad <- bad + sum(tt$coef < 0 | col_lo[tt$j] < 0) + sum(cc$value < 0)
       }
       nnz <- nnz + nrow(tt)
+      # tuples the definition leaves at zero: no term and no constant
+      z <- !(r %in% tt$k) & !(r %in% cc$k)
+      zero <- zero + sum(z)
+      if (length(sp$keys)) {
+        m1 <- sp$keys[[1L]][r]
+        n_by <- n_by + tabulate(m1, nlev)
+        z_by <- z_by + tabulate(m1[z], nlev)
+      }
       kk <- data.table::data.table(k = r)
       for (cl in names(sp$keys)) {
         v <- sp$keys[[cl]][r]
@@ -633,8 +665,19 @@
         call. = FALSE
       )
     }
+    # a member of the first index with every tuple at zero: the definition's
+    # row is not in the matrix to show it, so it is reported here. A zero
+    # price or an unused route gives the same, so it is not a warning.
+    dead <- which(n_by > 0 & z_by == n_by)
+    if (verbose && length(dead)) {
+      message(sprintf(
+        "  %-24s zero on every tuple of %d of %d members of its first index (%s%s)",
+        x, length(dead), sum(n_by > 0), paste(utils::head(codes$levels[dead], 5L), collapse = ", "),
+        if (length(dead) > 5L) ", ..." else ""
+      ))
+    }
     man[[x]] <- data.frame(
-      variable = x, equation = sp$eq, rows = n, nnz = nnz,
+      variable = x, equation = sp$eq, rows = n, nnz = nnz, zero = zero,
       arity = length(sp$keys), stringsAsFactors = FALSE
     )
     if (verbose) {
@@ -646,6 +689,131 @@
   }
   utils::write.csv(do.call(rbind, man), file.path(dir, "manifest.csv"), row.names = FALSE)
   invisible(dir)
+}
+
+#' Check the written definitions against their equations
+#'
+#' The columns of the LP are given fixed values, the substituted variables
+#' are rebuilt from the written definitions as the decoder rebuilds them, and
+#' a sample of each definition equation's rows is evaluated by the R
+#' evaluator from the equation as declared, every variable a plain column:
+#' the row must hold. The lowering, the solving for the variable and the
+#' composition are not used on that side.
+#' @param col_index The LP's column index (coded with `codes`).
+#' @param n Tuples sampled per definition, spread evenly over its domain.
+#' @return Invisibly, a data.frame (variable, equation, checked, residual);
+#'   an error names the first definition whose rows do not hold.
+#' @keywords internal
+#' @noRd
+.mx_subst_check <- function(model, subst, codes, col_index, dir, format, n = 1000L,
+                            tol = 1e-7, on_duplicate = "error", verbose = FALSE) {
+  if (!length(subst) || n < 1L) {
+    return(invisible(NULL))
+  }
+  val <- 1 + ((as.numeric(col_index$j) * 0.6180339887) %% 1)
+  vx <- lapply(stats::setNames(nm = names(subst)), function(x) {
+    unlist(lapply(.mx_subst_parts(x, dir, format, val), function(p) p$value), use.names = FALSE)
+  })
+  # every variable of the definition equations as plain columns
+  vars <- unique(unlist(lapply(subst, function(s) {
+    eq <- model$equations[[s$eq]]
+    vapply(c(.mx_ast_vars(eq$lhs), .mx_ast_vars(eq$rhs)), function(v) v$name, character(1))
+  })))
+  m2 <- model
+  m2$variables <- model$variables[intersect(names(model$variables), vars)]
+  cif <- build_col_index(m2, names = FALSE, codes = codes)
+  ctx <- .mx_new_ctx(model, cif, codes, on_duplicate, NULL)
+  # the value of full-index columns: an LP column's, or a rebuilt variable's
+  idx <- grep("^i[0-9]+$", names(cif), value = TRUE)
+  all_idx <- union(idx, grep("^i[0-9]+$", names(col_index), value = TRUE))
+  lp <- data.table::setDT(c(
+    list(j = col_index$j, symbol = as.character(col_index$symbol)),
+    lapply(stats::setNames(nm = all_idx), function(cl) {
+      if (cl %in% names(col_index)) col_index[[cl]] else rep(NA_integer_, nrow(col_index))
+    })
+  ))
+  value_of <- function(jf) {
+    sub <- data.table::setDT(c(
+      list(symbol = as.character(cif$symbol[jf])),
+      lapply(stats::setNames(nm = all_idx), function(cl) {
+        if (cl %in% idx) cif[[cl]][jf] else rep(NA_integer_, length(jf))
+      })
+    ))
+    out <- val[lp[sub, on = c("symbol", all_idx), j]]
+    for (x in intersect(names(subst), unique(sub$symbol))) {
+      r <- which(sub$symbol == x)
+      sp <- subst[[x]]
+      if (is.null(sp$keys)) {
+        out[r] <- vx[[x]][1L]
+        next
+      }
+      kc <- names(sp$keys)
+      keys <- data.table::copy(sp$keys)[, k := .I]
+      k <- keys[sub[r], on = kc, k]
+      out[r[!is.na(k)]] <- vx[[x]][k[!is.na(k)]]
+    }
+    out
+  }
+  res <- list()
+  for (x in names(subst)) {
+    sp <- subst[[x]]
+    eq <- model$equations[[sp$eq]]
+    ks <- if (sp$n <= n) seq_len(sp$n) else unique(round(seq(1, sp$n, length.out = n)))
+    rows <- data.table::setDT(c(list(i = ks), lapply(sp$rkeys, function(v) v[ks])))
+    tm <- tryCatch(
+      {
+        env <- .mx_equation_env(eq, rows)
+        l <- .mx_eval(eq$lhs, env, ctx)
+        r <- .mx_eval(eq$rhs, env, ctx)
+        data.table::rbindlist(list(
+          data.table::data.table(.k = l$.k, j = l$j, coef = l$coef),
+          data.table::data.table(.k = r$.k, j = r$j, coef = -r$coef)
+        ))
+      },
+      error = function(e) {
+        warning("substitute: the definition of '", x, "' (", sp$eq, ") was not checked: ",
+          conditionMessage(e),
+          call. = FALSE
+        )
+        NULL
+      }
+    )
+    if (is.null(tm)) next
+    v <- rep(1, nrow(tm))
+    isv <- !is.na(tm$j)
+    if (any(isv)) v[isv] <- value_of(tm$j[isv])
+    if (anyNA(v)) {
+      stop("substitute: '", sp$eq, "' refers to ", sum(is.na(v)), " column(s) that are ",
+        "neither in the LP nor substituted.",
+        call. = FALSE
+      )
+    }
+    data.table::set(tm, j = "tv", value = tm$coef * v)
+    rs <- tm[, list(res = sum(tv), scale = sum(abs(tv))), by = ".k"]
+    off <- rs[abs(res) > tol * (1 + scale)]
+    if (nrow(off)) {
+      k1 <- off$.k[which.max(abs(off$res))]
+      tuple <- if (is.null(sp$keys)) {
+        ""
+      } else {
+        paste(vapply(sp$keys, function(cl) codes$levels[cl[k1]], character(1)), collapse = ", ")
+      }
+      stop("substitute: the written definition of '", x, "' does not satisfy '", sp$eq,
+        "' on ", nrow(off), " of ", length(ks), " rows checked (largest residual ",
+        signif(max(abs(off$res)), 4), if (nzchar(tuple)) paste0(" at ", tuple) else "", ").",
+        call. = FALSE
+      )
+    }
+    mx <- if (nrow(rs)) max(abs(rs$res)) else 0
+    res[[x]] <- data.frame(
+      variable = x, equation = sp$eq, checked = length(ks), residual = mx,
+      stringsAsFactors = FALSE
+    )
+    if (verbose) {
+      message(sprintf("  checked     %-24s by %-24s %d rows, residual %.2g", x, sp$eq, length(ks), mx))
+    }
+  }
+  invisible(do.call(rbind, res))
 }
 
 #' Rebuild the substituted variables of a decoded solution
@@ -849,4 +1017,4 @@ objective_chain <- function(model, stop_dims = NULL) {
   defs
 }
 
-utils::globalVariables(c("k", "kc", "w", "i.k", "i.w"))
+utils::globalVariables(c("k", "kc", "w", "i.k", "i.w", "res", "tv"))

@@ -45,7 +45,10 @@ rows and an emit pass that applies the substitution. \code{lp} cannot be
 given with \code{stream = TRUE}.}
 
 \item{buckets}{Integer; with \code{stream = TRUE}, the number of bucket files
-(one is read back into memory at a time).}
+(one is read back into memory at a time). A streamed build also writes
+\verb{<base>_symbols.csv} beside the index tables: the parameters and mappings
+it read, with their stored rows and the sum of each parameter's values,
+and the rows of each equation and columns of each variable it built.}
 
 \item{substitute}{Character vector of definition equations to substitute
 while the matrix is built (\code{stream = TRUE} only). A definition is an
@@ -58,6 +61,15 @@ them. The objective's own definition can be among them (see
 \code{\link[=objective_chain]{objective_chain()}}): the objective is then written on the columns the
 definitions resolve to, and its constant part, kept beside the index
 tables (\verb{<base>_objective.csv}), is added back by \code{\link[=read_mps_solution]{read_mps_solution()}}.
+A tuple whose definition does not imply the variable's lower bound keeps
+its row and column. \verb{<base>_subst/manifest.csv} counts, per definition,
+its tuples (\code{rows}), entries (\code{nnz}) and the tuples it leaves at zero
+(\code{zero}); with \code{verbose = TRUE} a definition that is zero on every tuple
+of a member of its first index is reported. After the file is written, a sample of each
+definition's rows is evaluated from the equation as declared against the
+written definitions, and a row that does not hold stops the build and
+removes the file (\code{options(multimod.subst_check = )} sets the sample per
+definition, 1000 by default, \code{0} for none).
 Defaults to \code{getOption("multimod.substitute")}.}
 }
 \value{
