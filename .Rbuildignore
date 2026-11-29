@@ -34,3 +34,4 @@
 ^src/.*\.so$
 ^vignettes/\.DS_Store$
 ^\.lintr$
+^cheatsheets$

@@ -1,0 +1,476 @@
+# Sheet: multimod -- a linear model as an abstract syntax tree: declared in R
+# or read from GAMS/MathProg, rendered to every language, solved from the
+# matrix or through generated code. Evaluated snippets run on a small model
+# built in the band, on example_models$toy and on the bundled energyRt model.
+# Code lines: <= 54 characters in the band, <= 42 in a column.
+title: Models across languages
+subtitle: 'One linear model as an abstract syntax tree (AST): declared in R or read from GAMS and MathProg, rendered to MathProg, JuMP, Pyomo, GAMS and LaTeX, solved from its matrix with HiGHS or cuOpt, or through generated code'
+accent: '#4E79A7'
+pages: 2
+base: 7.3
+names_only: true
+setup: |
+  toy <- example_models$toy
+  big <- example_models$energyRt$multimod
+  # `cat()` as on the console, its text kept as the value the sheet prints
+  cat <- function(..., sep = " ") {
+    out <- utils::capture.output(base::cat(..., sep = sep))
+    invisible(structure(out, class = "cs_text"))
+  }
+  registerS3method("print", "cs_text", function(x, ...) writeLines(x))
+  # a compiled LaTeX equation, cropped to its content
+  tex_fig <- function(eq, ...) {
+    d <- tempfile("tex")
+    dir.create(d)
+    write_latex(eq, file = file.path(d, "eq.tex"), ...)
+    owd <- setwd(d)
+    on.exit(setwd(owd))
+    system2("pdflatex", c("-interaction=nonstopmode", "eq.tex"),
+            stdout = FALSE, stderr = FALSE)
+    img <- magick::image_read_pdf("eq.pdf", density = 300)
+    i <- magick::image_info(img)
+    img <- magick::image_crop(img, sprintf("%dx%d+0+0", i$width,
+                                           round(i$height * 0.5)))
+    par(mar = c(0, 0, 0, 0))
+    plot(as.raster(magick::image_trim(img)))
+  }
+  # non-zeros of an LP matrix, coloured by decade of |a_ij|
+  spy <- function(lp) {
+    nz <- Matrix::summary(lp$A)
+    k <- pmin(pmax(floor(log10(abs(nz$x))), -2), 4)
+    pal <- grDevices::hcl.colors(7, "viridis")
+    par(mar = c(2.2, 2.8, 1.6, 0.4), mgp = c(1.3, 0.3, 0),
+        tcl = -0.2, cex.axis = 0.75, cex.lab = 0.85, las = 1)
+    plot(nz$j, nz$i, pch = 15, cex = 0.12, col = pal[k + 3],
+         ylim = rev(range(nz$i)), xlab = "column j",
+         ylab = "", bty = "l")
+    legend("top", legend = -2:4, fill = pal, border = NA,
+           bty = "n", cex = 0.7, horiz = TRUE, title = NULL,
+           inset = c(0, -0.11), xpd = TRUE, x.intersp = 0.5)
+  }
+
+bands:
+  - widths: [1.25fr, 1.3fr, 1.2fr]
+    panels:
+      - title: Declare sets, mappings, data
+        items:
+          - code: |
+              library(multimod)
+              tc <- c("coal", "wind")
+              rg <- c("N", "S")
+              m <- new_model(name = "mini",
+                sets = list(
+                  tech = new_set("tech", data = tc),
+                  region = new_set("region", data = rg)),
+                mappings = list(
+                  mT = new_mapping("mT", dims = "tech",
+                    data = data.frame(tech = tc)),
+                  mR = new_mapping("mR", dims = "region",
+                    data = data.frame(region = rg))),
+                parameters = list(
+                  pCost = new_parameter("pCost", dims = "tech",
+                    data = data.frame(tech = tc, value = c(3, 1))),
+                  pMax = new_parameter("pMax", dims = "tech",
+                    data = data.frame(tech = tc, value = c(20, 6))),
+                  pDem = new_parameter("pDem", dims = "region",
+                    data = data.frame(region = rg,
+                                      value = c(10, 5)))))
+            note: 'Declarations say what exists, data how much of it. Mappings are the *domains* of variables and equations: a tuple absent from the mapping has no row or column.'
+      - title: Variables, equations, objective
+        items:
+          - code: |
+              m$variables <- list(
+                vGen = new_variable("vGen", vtype = "positive",
+                  dims = c("tech", "region")),
+                vCost = new_variable("vCost", dims = character(0)))
+              m$equations$eqDem <- mm_equation(m,
+                "eqDem{region in mR}:
+                 sum{t in tech} vGen[t,region] >= pDem[region]")
+              m$equations$eqMax <- mm_equation(m,
+                "eqMax{tech in mT}:
+                 sum{r in region} vGen[tech,r] <= pMax[tech]")
+              m$equations$eqCost <- mm_equation(m,
+                "eqCost: vCost =
+                 sum{t in tech, r in region} pCost[t] * vGen[t,r]")
+              m$objectives <- list(list(equation = "eqCost",
+                variable = "vCost", sense = "minimize"))
+              m <- add_index_aliases(m)
+            note: '`vGen` has no `domain`: it spans the product of its sets. The objective is the equation that defines `vCost`. Domain iterators carry the set names (`{tech in mT}`).'
+      - title: Solve, render
+        items:
+          - code: |
+              r <- solve_highs(m, attach = FALSE)
+              r$primal[, c("symbol", "i1", "i2", "value")]
+            output: 7
+            output_width: 56
+          - code: |
+              eq <- m$equations$eqMax
+              cat(as_gmpl(eq, model = m))
+            output: 1
+            output_width: 70
+          - code: |
+              cat(as_jump(eq, model = m))
+            output: 5
+            output_width: 60
+
+panels:
+  - title: Anatomy of a model
+    items:
+      - table:
+          - ['`$sets`', '`new_set()`: the members of a dimension']
+          - ['`$mappings`', '`new_mapping()`: tuples over sets']
+          - ['`$parameters`', '`new_parameter()`: dimension columns + `value`']
+          - ['`$variables`', '`new_variable()`: dims, domain, `vtype`, `bounds`']
+          - ['`$equations`', '`new_equation()` or `mm_equation()`']
+          - ['`$objectives`', 'list of `equation`, `variable`, `sense`']
+          - ['`$index_aliases`', 'short iterators for generated code']
+        columns: '(auto, 1fr)'
+      - text: 'Each part is a small S3 object; every constructor checks its node against the schema as it is built. Two models ship with the package, used below:'
+      - code: |
+          toy <- example_models$toy
+          big <- example_models$energyRt$multimod
+        note: '`toy`: three technologies, two regions; `big`: an energy system model read from GAMS, with data.'
+
+  - title: Declarations
+    items:
+      - fn: new_set
+        args: [name, desc, data]
+        note: ''
+      - fn: new_mapping
+        args: [name, dims, data, rule]
+        note: 'A table of tuples, or a `mapping_rule()`: a join of tables, semi- (`gate`) and anti-joined (`minus`).'
+      - fn: new_parameter
+        args: [name, dims, data, defVal, formula]
+        note: '`defVal` for absent tuples; `formula` (with `symbolic = TRUE`) defines it by an expression.'
+      - fn: new_variable
+        args: [name, dims, domain, vtype, bounds]
+        note: '`domain` names a mapping (`NULL`: the full product); `vtype = "positive"` implies `lo = 0`; `bounds = list(lo, up)`.'
+      - fn: new_equation
+        args: [name, dims, lhs, rhs, relation, domain]
+        note: '`relation` `"=="`, `"<="`, `">="`; `domain` an `ast_mapping()`.'
+      - fn: new_model
+        args: [name, sets, mappings, parameters, variables, equations, '...']
+        note: '`objectives =` passes through `...`.'
+
+  - title: Expressions are trees
+    items:
+      - code: |
+          d <- ast_dims("tech", "region")
+          lim <- ast_expression("*",
+            ast_parameter("pAvail", dims = d),
+            ast_variable("vCap", dims = d))
+          cat(as_gams(lim))
+        output: 1
+        output_width: 44
+      - bullets:
+          - '`ast_variable()`, `ast_parameter()`: references, indexed by `ast_dims()`.'
+          - '`ast_expression(op, lhs, rhs)`: `+`, `*`, `/`, ...; `ast_unary()`: `-`, `not`; `ast_constant()`.'
+          - '`ast_sum()`, `ast_prod()`: over index symbols, with an optional domain.'
+          - '`ast_mapping()`: a domain; `ast_when()`: a condition (GAMS `$`).'
+          - '`ast_shift()`: lag or lead, `y-1`; `circular = TRUE` wraps.'
+          - '`ast_setmin()`, `ast_setmax()`, `ast_func()`, `ast_call()`.'
+      - text: '`node_type()` names a node; `schema_node_types()` lists the 23 types, `ast_schema()` their fields.'
+
+  - title: Equations as text
+    items:
+      - fn: mm_equation
+        args: [model, text, desc, lang]
+        note: '`lang` `"gmpl"` (default), `"gams"` or `"jump"`: one statement parsed into the same AST; names resolve against the model.'
+      - code: |
+          cap <- mm_equation(toy,
+            "eqCapTotal.. sum((tech, region),
+             vCap(tech, region)) =l= 2000;",
+            lang = "gams")
+          cat(as_gmpl(cap, model = toy))
+        output: 2
+        output_width: 44
+      - text: 'Name domain iterators after the sets, `{(tech,region) in mTR}`: with other names `as_jump()` and the glpsol run fail.'
+
+  - title: Read a model
+    items:
+      - fn: read_gmpl
+        args: [model_file, data_file]
+        note: 'MathProg, from files or lines; with a data section, a model ready to solve.'
+      - code: |
+          src <- c("set R;",
+            "param d{r in R};",
+            "var x{r in R} >= 0;",
+            "minimize c: sum{r in R} x[r];",
+            "s.t. meet{r in R}: x[r] >= d[r];",
+            "data;", "set R := a b;",
+            "param d := a 1 b 2;", "end;")
+          g <- read_gmpl(src)
+          solve_highs(g, attach = FALSE)$objective
+        output: 1
+        output_width: 44
+      - fn: read_gams
+        args: [file_or_text, include, strict]
+        note: 'The linear subset of GAMS, includes expanded; a `model_structure` that `as_multimod()` converts.'
+      - text: '`export_model_source(dir = )` writes the bundled energyRt model as a workspace with its GAMS, MathProg, JuMP and Pyomo sources. No Pyomo reader.'
+
+  - title: Check and inspect
+    items:
+      - fn: validate
+        args: [x, stop_on_error]
+        note: 'Declared symbols, matching dimensions, an objective; `stop_on_error = FALSE` returns `valid`, `errors`, `warnings`, `info`.'
+      - fn: validate_ast
+        args: [x]
+        note: 'A node or model against the schema: the problems found.'
+      - fn: add_index_aliases
+        args: [model, index_aliases, overwrite]
+        note: 'Derived from set names, or given; JuMP and MathProg code needs them (`has_index_aliases()`).'
+      - code: |
+          unlist(toy$index_aliases)
+        output: 2
+        output_width: 44
+      - text: '`plot()` on a node, or `as_visNetwork()`, draws the tree as an HTML widget (visNetwork).'
+
+  - title: Render a node, write a model
+    items:
+      - text: '`as_gmpl()`, `as_jump()`, `as_pyomo()`, `as_gams()`, `as_latex()` render any node, declaration or equation; `model =` supplies the index aliases.'
+      - code: |
+          e <- toy$equations$eqDemand
+          cat(as_pyomo(e, model = toy))
+        output: 9
+        output_width: 46
+      - fn: write_gmpl
+        args: [model, file, model_dir, INF]
+        note: '`model.mod`, `data.dat`; each parameter with a `default`; `Inf` becomes `INF`, 1e20 by default.'
+      - fn: write_jump
+        args: [model, model_dir, optimizer, data_mode]
+        note: '`model.jl`, `data.jl` reading the workspace at run time, or `data_mode = "embedded"`.'
+      - fn: write_pyomo
+        args: [model, model_dir, solver, export_vars]
+        note: 'An `AbstractModel`: `model.py`, `data.py`.'
+      - fn: write_gams
+        args: [model, file]
+        note: 'Readable, not yet runnable without edits.'
+      - text: 'Without `file` or `model_dir`, `write_gmpl()`, `write_jump()` and `write_gams()` return the code. `model_dir` fills a workspace, saved first if empty:'
+      - code: |
+          <model_dir>/
+            model.rds  metadata.json  format.txt
+            sets/  mappings/  parameters/<name>/
+            solvers/gmpl/   model.mod  data.dat
+            solvers/jump/   model.jl   data.jl
+            solvers/pyomo/  model.py   data.py
+            variables/      loaded solutions
+        lang: text
+        eval: false
+
+  - title: Assemble the LP
+    break: page
+    items:
+      - fn: model_to_lp
+        args: [model, on_duplicate, on_empty_row, chunk_rows]
+        note: 'Walks the equations over the data; no generated code.'
+      - code: |
+          lp <- model_to_lp(toy)
+          lp$row_index[c(1, 7, 9), c("symbol",
+            "i1", "sense", "rhs")]
+        output: 5
+        output_width: 44
+        note: 'One row per domain tuple of an equation, one column per tuple of a variable; `col_index` adds `lo`, `up`, `vtype`.'
+      - bullets:
+          - '`A` a sparse `dgCMatrix`; `obj`; `row_lo`/`row_up` (equal for `==`); `col_lo`/`col_up`; `maximum`.'
+          - '`on_empty_row`: a row without coefficients stops the build for `eqCns*` user constraints, warns otherwise.'
+          - '`on_duplicate`: two values for one tuple is an error unless `"last"` or `"first"`.'
+          - 'Parts: `build_row_index()`, `build_col_index()`, `build_triplets()`.'
+
+  - title: Numbers and bounds
+    items:
+      - fn: check_matrix_numbers
+        args: [lp, small, large]
+        note: 'Magnitudes of coefficients, RHS and bounds; `offenders_row`, `offenders_col` name the families below `small`.'
+      - code: |
+          lb <- model_to_lp(big)
+          ck <- check_matrix_numbers(lb,
+            verbose = FALSE)
+          ck$summary[1:3, c("section", "entries",
+            "min_abs", "max_abs")]
+        output: 4
+        output_width: 46
+      - figure: spy(lb)
+        show_call: false
+        w: 3.4
+        h: 2.6
+        alt: Non-zeros of the energyRt LP matrix, coloured by order of magnitude
+        caption: 'Non-zeros of the bundled energyRt model, 19 083 rows × 19 218 columns, coloured by log10 |a|.'
+      - fn: lp_bounds
+        args: [lp, objective]
+        note: 'Bounds propagated to a fixed point: `lo_impl`, `up_impl` on `col_index`; `$bounds` counts `tightened`, `fixed`, `open`, `infeasible`.'
+      - fn: lp_presolve
+        args: [lp, steps]
+        note: 'Drops doubleton rows `a x + b y = 0` with `x`; `$eliminated` keeps `x = c y` for the way back.'
+
+  - title: Solve in R
+    items:
+      - fn: solve_highs
+        args: [model, lp, attach, control]
+        note: 'HiGHS in this process (the highs package); `control` takes HiGHS options.'
+      - code: |
+          s <- solve_highs(toy, attach = FALSE)
+          s$dual[s$dual$symbol == "eqDemand",
+                 c("symbol", "i1", "marginal")]
+        output: 4
+        output_width: 44
+        note: '`objective`, `status_message`, `primal` (index, `value`, `reduced_cost`), `dual` (`value`, `marginal`), `lp`. `attach = TRUE` puts the values on the model.'
+      - fn: mm_session
+        args: [model, control]
+        note: 'An R6 session holding model, LP and solution: `$build_lp()`, `$check_numbers()`, `$solve()`, `$write_mps()`, `$read_solution()`; each returns the session.'
+      - code: |
+          ss <- mm_session(toy)
+          ss$build_lp()$solve()
+          ss$solution$objective
+        output: 1
+        output_width: 44
+
+  - title: The MPS bundle
+    items:
+      - fn: write_mps
+        args: [model, file, format, stream, presolve, substitute]
+        note: 'Positional names `c0`, `r0`; the map back in `<base>_col_index`, `_row_index` (parquet, ipc, csv). The file alone cannot be decoded.'
+      - code: |
+          f <- file.path(tempdir(), "toy.mps")
+          write_mps(toy, f, format = "csv")
+          run <- solve_mps(f)
+          sol <- read_mps_solution(run$sol_file,
+            index_dir = tempdir(), format = "csv")
+          sol$objective
+        output: 1
+        output_width: 44
+      - fn: solve_mps
+        args: [file, solver, where, control]
+        note: '`"highs"` in R, `"julia_highs"` (HiPO), `"cuopt"` locally or `"wsl"`; writes a `.sol` file.'
+      - fn: read_mps_solution
+        args: [sol, index_dir, format, substituted]
+        note: 'Same shape as `solve_highs()`; presolved and substituted columns restored.'
+      - fn: write_solution
+        args: [solution, dir, format]
+        note: 'One file per variable with named index columns; `write_energyrt_output()` in energyRt''s layout.'
+
+  - title: Solver paths
+    items:
+      - table:
+          - ['1', 'option: `set_multimod_glpsol()`, `_julia()`, `_python()`']
+          - ['2', 'env: `MULTIMOD_GLPSOL`, `_JULIA`, `_PYTHON`']
+          - ['3', '`.multimod.yml`, then the user `config.yml`']
+          - ['4', 'found: glpsol package, conda env `multimod`, `PATH`']
+        columns: '(auto, 1fr)'
+      - fn: multimod_config_show
+        args: []
+        note: 'Each path and where it comes from; `multimod_config_write()` writes the YAML.'
+      - fn: mm_setup_python
+        args: [env_name, packages]
+        note: 'A conda env with pyomo, highspy, pyarrow: the only function that installs. `mm_check_python()` tests one.'
+
+  - title: Through generated code
+    break: column
+    items:
+      - fn: solve_gmpl
+        args: [model, model_dir, timeout]
+        note: '`glpsol` in `solvers/gmpl/`.'
+      - code: |
+          ws <- tempfile("toy-")
+          dir.create(ws)
+          write_gmpl(toy, model_dir = ws)
+          gl <- solve_gmpl(toy, ws, verbose = FALSE)
+          gl$model$variables$vGen$solution
+        output: 3
+        output_width: 44
+        note: 'Non-zeros only; the matrix route reports every column.'
+      - fn: solve_jump
+        args: [model, model_dir, method, timeout]
+        note: '`julia model.jl`: `method` `"system"`, `"juliacall"` or `"background"`.'
+      - fn: solve_pyomo
+        args: [model, model_dir, solver, load_results]
+        note: '`python model.py`; `solver` passed as `PYOMO_SOLVER`.'
+      - text: 'Each returns `success`, `objective`, `status`; `load_results` fills `$model$variables[[v]]$solution` (Pyomo: written with `export_vars = TRUE`).'
+
+  - title: When routes disagree
+    items:
+      - bullets:
+          - 'Rows per equation first: `table(lp$row_index$symbol)` against `constraint_stats.csv`.'
+          - 'Defaults: matrix and JuMP take `defVal`, MathProg its written `default` (`defVal` or 0).'
+          - '`Inf` in data: rows dropped from the matrix, 1e20 in MathProg (`INF =`).'
+          - 'No index aliases: `sum{}` without an iterator.'
+
+  - title: Large models
+    items:
+      - bullets:
+          - '`options(multimod.engine = "native")`: equations with a native plan run in the multithreaded C++17 executor, the rest in R.'
+          - '`write_mps(stream = TRUE)`: blocks spooled to `<file>.parts/`, then merged; the matrix never sits in R.'
+          - '`presolve = TRUE`: doubleton rows and proportional columns go while writing.'
+          - '`substitute =`: definitions eliminated at build time, rebuilt on reading.'
+      - code: |
+          f2 <- file.path(tempdir(), "s", "toy.mps")
+          dir.create(dirname(f2))
+          op <- options(multimod.engine = "native")
+          write_mps(toy, f2, format = "csv",
+            stream = TRUE, substitute = "eqCost")
+          options(op)
+          list.files(dirname(f2))
+        output: 4
+        output_width: 44
+        note: '`read_mps_solution()` rebuilds `vCost` from `toy_subst/` and adds the constant of `toy_objective.csv`.'
+      - fn: objective_chain
+        args: [model, stop_dims]
+        note: 'The definitions the objective rests on: candidates for `substitute`.'
+      - text: 'cuOpt: `control = list(method, time_limit, presolve)`; `cuopt_watchdog()` stops a run that diverges or stalls.'
+
+  - title: Workspace and data
+    items:
+      - fn: save_model
+        args: [model, path, format, keep_in_memory]
+        note: 'Structure in `model.rds` (or JSON), a file per symbol: parquet (default), ipc, csv.'
+      - fn: get_data
+        args: [model, name, type]
+        note: 'A table from memory or disk, memoised (`clear_data_cache()`).'
+      - code: |
+          w <- tempfile("ws-")
+          t2 <- save_model(toy, w, format = "csv",
+            keep_in_memory = FALSE, verbose = FALSE)
+          get_data(t2, "pDemand")
+        output: 3
+        output_width: 44
+      - text: '`load_model()` reads it back; `update_parameter()`, `update_mapping()`, `add_set_data()` change data (`auto_save`: on disk too); `model_to_json()`, `model_from_json()`: neutral JSON.'
+
+  - title: Fold and trim
+    items:
+      - fn: create_fold_spec
+        args: [model, fold_dims]
+        note: 'Per parameter: is it constant along a dimension within each group of a validation mapping?'
+      - code: |
+          sp <- create_fold_spec(big,
+            list(timeslice = list(
+              tech = "mTechTimeslice",
+              comm = "mCommTimeslice")),
+            verbose = FALSE)
+          bf <- fold_model(big, sp, verbose = FALSE)
+          get_fold_summary(bf, "data.frame")[1:2,
+            c("parameter", "compression")]
+        output: 3
+        output_width: 44
+      - fn: trim_model
+        args: [model, strategy]
+        note: 'Flags symbols without data or instances, deletes nothing; `get_trim_summary()` counts them: on the folded model 103 of 153 equations, 160 of 324 mappings.'
+      - text: 'Same optimum; the matrix and the MathProg, JuMP, Pyomo, LaTeX writers honour both. `unfold_model()`, `untrim_model()`; `analyze_parameter_redundancy()` measures first.'
+
+  - title: LaTeX
+    items:
+      - figure: |
+          eq <- big$equations$eqTechAfUp
+          al <- as.list(big$index_aliases)
+          tex_fig(eq, alias_map = al)
+        show_call: false
+        w: 3.4
+        h: 1.2
+        alt: The eqTechAfUp equation of the energyRt model, compiled from write_latex()
+      - fn: write_latex
+        args: [x, file, '...']
+        note: 'An equation or the whole model as `.tex`; `file = NULL` returns the source.'
+      - code: |
+          eq <- big$equations$eqTechAfUp
+          write_latex(eq, file = "eq.tex",
+            alias_map = as.list(big$index_aliases))
+        eval: false
+        note: 'Long sums broken into lines, conditions under `where:`. A model: `title`, `include_*` sections, `model_view = "full"` marks folded and trimmed parts.'
