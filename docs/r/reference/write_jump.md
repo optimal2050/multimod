@@ -128,5 +128,5 @@ write_jump(m,
   model_dir = ws,
   optimizer_attributes = list(solver = "ipm", parallel = "on")
 )
-#> Removing existing solver directory: C:\Users\admin\AppData\Local\Temp\RtmpOuni4X/energyRt_ws/solvers/jump
+#> Removing existing solver directory: C:\Users\admin\AppData\Local\Temp\RtmpC0AdyR/energyRt_ws/solvers/jump
 ```

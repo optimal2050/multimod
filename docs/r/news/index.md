@@ -1,5 +1,14 @@
 # Changelog
 
+## multimod (development version)
+
+- `write_mps(stream = TRUE)` writes `<base>_symbols.csv`: the parameters
+  and mappings read, and the rows and columns built.
+- `write_mps(substitute = )` checks a sample of each definition against
+  its equation after writing (`options(multimod.subst_check = )`),
+  counts zero-defined tuples in `manifest.csv`, and keeps the row and
+  column of a tuple whose definition does not imply the lower bound.
+
 ## multimod 0.6.0
 
 First CRAN release. The changes are listed against 0.0.1, the GitHub

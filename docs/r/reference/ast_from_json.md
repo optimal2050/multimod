@@ -15,7 +15,7 @@ ast_from_json(j)
   A list as produced by
   [`ast_to_json()`](https://optimal2050.github.io/multimod/r/reference/ast_to_json.md),
   or the result of
-  [`jsonlite::fromJSON()`](https://jeroen.r-universe.dev/jsonlite/reference/fromJSON.html)
+  [`jsonlite::fromJSON()`](https://rdrr.io/pkg/jsonlite/man/fromJSON.html)
   with `simplifyVector = FALSE`.
 
 ## Value

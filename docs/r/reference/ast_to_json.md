@@ -1,7 +1,7 @@
 # Convert an AST node to a language-neutral list
 
 The list is plain R data - no classes - ready for
-[`jsonlite::toJSON()`](https://jeroen.r-universe.dev/jsonlite/reference/fromJSON.html)
+[`jsonlite::toJSON()`](https://rdrr.io/pkg/jsonlite/man/fromJSON.html)
 or any other serialiser. Node types are tagged with their schema name,
 so declarations and references stay distinguishable.
 

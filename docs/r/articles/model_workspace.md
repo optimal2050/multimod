@@ -199,7 +199,7 @@ cat(readLines(file.path(ws, "metadata.json")), sep = "\n")
 #> {
 #>   "name": "toy",
 #>   "desc": "two-region capacity expansion toy model",
-#>   "saved": "2026-11-09 18:43:19",
+#>   "saved": "2026-11-29 16:12:33",
 #>   "format": "csv",
 #>   "structure": "rds",
 #>   "compression": null,

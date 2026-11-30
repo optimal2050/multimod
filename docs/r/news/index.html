@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">multimod</a>
 
-    <small class="nav-text text-danger me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Unreleased version">0.6.0</small>
+    <small class="nav-text text-danger me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Unreleased version">0.6.0.9000</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -17,6 +17,7 @@
     <div id="navbar" class="collapse navbar-collapse ms-3">
       <ul class="navbar-nav me-auto"><li class="nav-item"><a class="nav-link" href="../articles/multimod.html">Get started</a></li>
 <li class="nav-item"><a class="nav-link" href="../reference/index.html">Reference</a></li>
+<li class="nav-item"><a class="nav-link" href="../articles/cheatsheet-multimod.html">Cheat sheet</a></li>
 <li class="nav-item dropdown">
   <button class="nav-link dropdown-toggle" type="button" id="dropdown-tutorials" data-bs-toggle="dropdown" aria-expanded="false" aria-haspopup="true">Tutorials</button>
   <ul class="dropdown-menu" aria-labelledby="dropdown-tutorials"><li><h6 class="dropdown-header" data-toc-skip>A model from R</h6></li>
@@ -54,6 +55,13 @@
       <small>Source: <a href="https://github.com/optimal2050/multimod/blob/HEAD/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="development version" id="multimod-development-version">multimod (development version)<a class="anchor" aria-label="anchor" href="#multimod-development-version"></a></h2>
+<ul><li>
+<code>write_mps(stream = TRUE)</code> writes <code>&lt;base&gt;_symbols.csv</code>: the parameters and mappings read, and the rows and columns built.</li>
+<li>
+<code>write_mps(substitute = )</code> checks a sample of each definition against its equation after writing (<code>options(multimod.subst_check = )</code>), counts zero-defined tuples in <code>manifest.csv</code>, and keeps the row and column of a tuple whose definition does not imply the lower bound.</li>
+</ul></div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.6.0" id="multimod-060">multimod 0.6.0<a class="anchor" aria-label="anchor" href="#multimod-060"></a></h2>
 <p>First CRAN release. The changes are listed against 0.0.1, the GitHub release of June 2025, which read GAMS and rendered models to LaTeX and back to GAMS.</p>

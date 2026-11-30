@@ -73,7 +73,11 @@ write_mps(
 - buckets:
 
   Integer; with `stream = TRUE`, the number of bucket files (one is read
-  back into memory at a time).
+  back into memory at a time). A streamed build also writes
+  `<base>_symbols.csv` beside the index tables: the parameters and
+  mappings it read, with their stored rows and the sum of each
+  parameter's values, and the rows of each equation and columns of each
+  variable it built.
 
 - substitute:
 
@@ -92,7 +96,17 @@ write_mps(
   to, and its constant part, kept beside the index tables
   (`<base>_objective.csv`), is added back by
   [`read_mps_solution()`](https://optimal2050.github.io/multimod/r/reference/read_mps_solution.md).
-  Defaults to `getOption("multimod.substitute")`.
+  A tuple whose definition does not imply the variable's lower bound
+  keeps its row and column. `<base>_subst/manifest.csv` counts, per
+  definition, its tuples (`rows`), entries (`nnz`) and the tuples it
+  leaves at zero (`zero`); with `verbose = TRUE` a definition that is
+  zero on every tuple of a member of its first index is reported. After
+  the file is written, a sample of each definition's rows is evaluated
+  from the equation as declared against the written definitions, and a
+  row that does not hold stops the build and removes the file
+  (`options(multimod.subst_check = )` sets the sample per definition,
+  1000 by default, `0` for none). Defaults to
+  `getOption("multimod.substitute")`.
 
 ## Value
 
@@ -115,7 +129,7 @@ if (requireNamespace("highs", quietly = TRUE)) {
 }
 #> WARNING: Column names are not present, or contain duplicates: using names with prefix "c", beginning with suffix 0
 #> WARNING: Row    names are not present, or contain duplicates: using names with prefix "r", beginning with suffix 0
-#> Writing the model to C:\Users\admin\AppData\Local\Temp\RtmpOuni4X\mps-315424fc6fd/toy.mps
+#> Writing the model to C:\Users\admin\AppData\Local\Temp\RtmpC0AdyR\mps-97a44e74648c/toy.mps
 #> [1] "toy.mps"           "toy_col_index.csv" "toy_dim_names.csv"
 #> [4] "toy_row_index.csv"
 ```
