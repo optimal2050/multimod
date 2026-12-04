@@ -1,5 +1,12 @@
 # multimod (development version)
 
+* The cuOpt watchdog's error says what the stop means: a runaway objective
+  points to an infeasible or unbounded problem, a stall to slow convergence.
+
+* `write_mps()` gains `singletons`: with `stream = TRUE` and `presolve = TRUE`
+  a row left with one entry is written as a bound on its column, and a column
+  the bounds fix at zero is dropped. `read_mps_solution()` restores both.
+
 * `write_mps(stream = TRUE)` writes `<base>_symbols.csv`: the parameters and
   mappings read, and the rows and columns built.
 * `write_mps(substitute = )` checks a sample of each definition against its

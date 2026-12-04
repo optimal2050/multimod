@@ -19,9 +19,13 @@ struct PresolveMap {
   std::vector<double> el_coef;
   // reduced position of each column / row, 0 when eliminated
   std::vector<int32_t> jred, ired;
-  // every eliminated column resolved to a kept one; ref 0 / coef 1 when kept
+  // every eliminated column resolved to a kept one; ref 0 / coef 1 when kept,
+  // ref 0 / coef 0 when the column is fixed at zero
   std::vector<int32_t> ref;
   std::vector<double> coef;
+  // the single-entry rows turned into bounds: row, its column, its entry
+  std::vector<int32_t> rb_row, rb_col;
+  std::vector<double> rb_coef;
   // column bounds after tightening
   std::vector<double> col_lo, col_up;
   // column entry counts of the reduced LP
@@ -34,8 +38,13 @@ struct PresolveMap {
 // `candidate` (nrow) marks the rows that may be dropped: equalities with a
 // zero right-hand side. `is_int` (ncol) marks the columns that may not be
 // eliminated. The scan's tracked entries are taken over and consumed.
+// With `sense` (0 ==, 1 <=, 2 >=) and `rhs` (nrow each) a row left with one
+// entry becomes a bound on its column and is dropped, and a column the
+// bounds fix at zero is eliminated; `candidate` then holds 1 for the rows a
+// doubleton may drop and 2 for the rows only a single entry may drop.
 PresolveMap presolve_map(Scan& scan, const std::vector<uint8_t>& candidate, const std::vector<uint8_t>& is_int,
                          const double* col_lo, const double* col_up, int max_pass, double tol, int threads,
-                         const std::function<void(const std::string&)>& log);
+                         const std::function<void(const std::string&)>& log,
+                         const int* sense = nullptr, const double* rhs = nullptr);
 
 }  // namespace multimod

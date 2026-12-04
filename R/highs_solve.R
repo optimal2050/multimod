@@ -416,6 +416,12 @@ solve_highs <- function(model, lp = NULL, attach = TRUE, control = list(),
 #'   removes the file (`options(multimod.subst_check = )` sets the sample per
 #'   definition, 1000 by default, `0` for none).
 #'   Defaults to `getOption("multimod.substitute")`.
+#' @param singletons Logical; with `stream = TRUE` and `presolve = TRUE`, a
+#'   row left with a single entry is written as a bound on its column and
+#'   dropped, and a column the bounds fix at zero is dropped with its entries.
+#'   [read_mps_solution()] returns such a column as 0 and such a row with the
+#'   activity its column gives it; the row has no dual. Defaults to
+#'   `getOption("multimod.presolve_singletons", FALSE)`.
 #'
 #' @return Invisibly, a list of the paths written.
 #' @export
@@ -431,14 +437,16 @@ write_mps <- function(model, file, index_dir = dirname(file), lp = NULL,
                       format = c("parquet", "ipc", "csv"), verbose = FALSE,
                       presolve = getOption("multimod.presolve", FALSE),
                       stream = FALSE, buckets = 64L,
-                      substitute = getOption("multimod.substitute")) {
+                      substitute = getOption("multimod.substitute"),
+                      singletons = getOption("multimod.presolve_singletons", FALSE)) {
   format <- match.arg(format)
   if (isTRUE(stream)) {
     if (!is.null(lp)) stop("write_mps(stream = TRUE) builds the matrix itself; `lp` cannot be given.")
     return(.mx_stream_mps(model, file,
       index_dir = index_dir, format = format,
       buckets = buckets, presolve = isTRUE(presolve),
-      verbose = verbose, substitute = substitute
+      verbose = verbose, substitute = substitute,
+      singletons = isTRUE(presolve) && isTRUE(singletons)
     ))
   }
   if (length(substitute)) stop("write_mps(): `substitute` needs `stream = TRUE`.", call. = FALSE)
@@ -494,7 +502,7 @@ write_mps <- function(model, file, index_dir = dirname(file), lp = NULL,
   # a presolve that eliminated nothing leaves a plain LP: the bundle is
   # written without reduced positions, since an empty table is not stored
   # and the decoder reads `jred` as a promise of one
-  if (!is.null(eliminated) && nrow(eliminated) == 0L) {
+  if (!is.null(eliminated) && nrow(eliminated) == 0L && !"bcol" %in% names(row_index)) {
     eliminated <- NULL
     drop <- function(x, col) {
       if (col %in% names(x)) {
@@ -543,7 +551,7 @@ write_mps <- function(model, file, index_dir = dirname(file), lp = NULL,
   # earlier run with elimination must not survive a run without it
   elim_path <- file.path(index_dir, paste0(base, "_eliminated"))
   unlink(paste0(elim_path, c("", ".parquet", ".arrow", ".feather", ".ipc", ".csv")))
-  if (!is.null(eliminated)) {
+  if (!is.null(eliminated) && nrow(eliminated)) {
     .save_dataframe(data.table::setDF(data.table::copy(eliminated)),
       elim_path,
       format = format
@@ -588,7 +596,8 @@ write_mps <- function(model, file, index_dir = dirname(file), lp = NULL,
                            verbose = FALSE,
                            on_duplicate = c("error", "last", "first"),
                            on_empty_row = c("user_constraints", "all", "warn", "ignore"),
-                           chunk_rows = 1000000L, substitute = NULL) {
+                           chunk_rows = 1000000L, substitute = NULL,
+                           singletons = FALSE) {
   on_duplicate <- match.arg(on_duplicate)
   on_empty_row <- match.arg(on_empty_row)
   t0 <- Sys.time()
@@ -674,6 +683,7 @@ write_mps <- function(model, file, index_dir = dirname(file), lp = NULL,
     list(j = as.integer(tt$j), x = as.numeric(tt$coef), offset = sum(ev$cc$value))
   }
   eliminated <- NULL
+  rowbounds <- NULL
   map <- NULL
 
   if (isTRUE(presolve)) {
@@ -683,10 +693,13 @@ write_mps <- function(model, file, index_dir = dirname(file), lp = NULL,
     if (verbose) message(format(Sys.time(), "[%H:%M:%S] "), "building matrix (streamed), scanning for the presolve")
     track <- as.integer(getOption("multimod.presolve_track", 4L))
     sink <- mm_sink_open(parts, as.integer(buckets), nrow_lp, ncol_lp)
-    # only an equality row can be substituted away: the others just count
-    scan <- structure(mm_scan_open(nrow_lp, ncol_lp, track, sense_code == 0L, .mx_threads()),
+    # only an equality row can be substituted away: the others just count,
+    # or with `singletons` are kept when they hold a single entry
+    tracked <- if (isTRUE(singletons)) ifelse(sense_code == 0L, 1L, 2L) else sense_code == 0L
+    scan <- structure(mm_scan_open(nrow_lp, ncol_lp, track, tracked, .mx_threads()),
       class = "mm_scan"
     )
+    rm(tracked)
     mm_scan_attach(scan, sink)
     tr <- build(scan)
     mm_sink_close(sink)
@@ -699,12 +712,13 @@ write_mps <- function(model, file, index_dir = dirname(file), lp = NULL,
     vt <- if ("vtype" %in% names(col_index)) col_index[["vtype"]] else NULL
     if (verbose) message(format(Sys.time(), "[%H:%M:%S] "), "composing the substitution")
     pm <- .mx_presolve_map(scan, row_index$sense, rhs, col_index$lo, col_index$up, vt,
-      tol = ztol, verbose = verbose
+      tol = ztol, verbose = verbose, singletons = singletons
     )
     rm(scan)
     gc(FALSE)
     map <- pm$map
     eliminated <- pm$eliminated
+    rowbounds <- pm$rowbounds
     rm(pm)
     if (verbose) message(format(Sys.time(), "[%H:%M:%S] "), "applying the substitution to the spooled entries")
     # the buckets of the reduced LP are cut at equal entry counts
@@ -730,6 +744,17 @@ write_mps <- function(model, file, index_dir = dirname(file), lp = NULL,
     col_index <- data.table::setDT(as.list(col_index))
     data.table::set(col_index, j = "jred", value = mm_map_positions(map, "col"))
     data.table::set(row_index, j = "ired", value = mm_map_positions(map, "row"))
+    if (NROW(rowbounds)) {
+      # a row written as a bound keeps its column and its entry, from which
+      # the decoder gives the row its activity
+      bcol <- rep(NA_integer_, nrow_lp)
+      bcoef <- rep(NA_real_, nrow_lp)
+      bcol[rowbounds$row] <- rowbounds$col
+      bcoef[rowbounds$row] <- rowbounds$coef
+      data.table::set(row_index, j = "bcol", value = bcol)
+      data.table::set(row_index, j = "bcoef", value = bcoef)
+      rm(bcol, bcoef)
+    }
   }
 
   if (verbose) message(format(Sys.time(), "[%H:%M:%S] "), "writing MPS ", file)

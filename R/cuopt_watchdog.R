@@ -159,7 +159,18 @@ print.cuopt_watchdog <- function(x, ...) {
     }
   }
   if (!is.null(reason)) {
-    stop("cuOpt stopped by the watchdog: ", reason, ". Log: ", log_file, "\n",
+    # a runaway objective is the solver's behaviour on a problem with no
+    # finite optimum; a stall is slow convergence, and says nothing of the kind
+    meaning <- if (startsWith(reason, "objective beyond")) {
+      paste0(
+        "\nA runaway objective is how PDLP behaves on an infeasible or ",
+        "unbounded problem: the model, not the solver, is the likely cause."
+      )
+    } else {
+      "\nThe solve was converging too slowly to finish; the problem may still be solvable."
+    }
+    stop("cuOpt stopped by the watchdog: ", reason, ".", meaning,
+      "\nLog: ", log_file, "\n",
       paste(utils::tail(lines, 5), collapse = "\n"),
       "\nChange or turn off with control$watchdog = cuopt_watchdog(...) / FALSE.",
       call. = FALSE

@@ -34,7 +34,9 @@ void Scan::add(const int* i, const int* j, const double* x, int64_t n) {
   for (int64_t k = 0; k < n; ++k) local[i[k] - rmin]++;
   std::vector<int64_t> off(static_cast<size_t>(span) + 1, 0);
   for (int64_t r = 0; r < span; ++r) {
-    bool keep = local[r] <= track_ && (cand_.empty() || cand_[rmin - 1 + r]);
+    // a row marked 2 is kept only when it has a single entry
+    uint8_t cv = cand_.empty() ? 1 : cand_[rmin - 1 + r];
+    bool keep = cv == 1 ? local[r] <= track_ : (cv == 2 && local[r] == 1);
     off[r + 1] = off[r] + (keep ? local[r] : 0);
     if (!keep) local[r] = 0;  // marks the row as not kept
   }

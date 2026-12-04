@@ -463,6 +463,7 @@ read_mps_solution <- function(sol, index_dir = NULL, col_index = NULL,
   dual <- bare(ri)
   ired <- if ("ired" %in% names(ri)) ri$ired else NULL
   if (!is.null(ired)) data.table::set(dual, j = "ired", value = NULL)
+  for (cl in intersect(c("bcol", "bcoef"), names(dual))) data.table::set(dual, j = cl, value = NULL)
   n_rows <- if (is.null(ired)) nrow(ri) else sum(!is.na(ired))
   if (is.null(sol$rows) || !nrow(sol$rows)) {
     # cuOpt writes primal values only. An absent dual section is a property of
@@ -486,6 +487,12 @@ read_mps_solution <- function(sol, index_dir = NULL, col_index = NULL,
       # activity is 0 by construction; its dual is not available
       rv <- ifelse(is.na(ired), 0, rv[ired])
       rmg <- rmg[ired]
+      if ("bcol" %in% names(ri)) {
+        # a row written as a bound on its column: its activity is the
+        # column's value times the row's entry
+        b <- which(!is.na(ri$bcol))
+        rv[b] <- ri$bcoef[b] * primal$value[ri$bcol[b]]
+      }
     }
     data.table::set(dual, j = "value", value = rv)
     data.table::set(dual, j = "marginal", value = rmg)
@@ -663,6 +670,10 @@ read_mps_solution <- function(sol, index_dir = NULL, col_index = NULL,
   if (!is.null(ob)) data.table::setattr(ci, "objective", ob)
   el_path <- file.path(index_dir, paste0(base, "_eliminated"))
   el <- if ("jred" %in% names(ci)) .load_dataframe(el_path, format) else NULL
+  if (is.null(el) && "bcol" %in% names(ri)) {
+    # rows were written as bounds and no column was eliminated
+    el <- data.frame(col = integer(), ref = integer(), coef = numeric(), pass = integer())
+  }
   if ("jred" %in% names(ci) && is.null(el)) {
     stop(
       "Index tables for '", base, "' describe a reduced LP but the ",

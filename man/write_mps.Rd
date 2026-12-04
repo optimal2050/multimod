@@ -14,7 +14,8 @@ write_mps(
   presolve = getOption("multimod.presolve", FALSE),
   stream = FALSE,
   buckets = 64L,
-  substitute = getOption("multimod.substitute")
+  substitute = getOption("multimod.substitute"),
+  singletons = getOption("multimod.presolve_singletons", FALSE)
 )
 }
 \arguments{
@@ -71,6 +72,13 @@ written definitions, and a row that does not hold stops the build and
 removes the file (\code{options(multimod.subst_check = )} sets the sample per
 definition, 1000 by default, \code{0} for none).
 Defaults to \code{getOption("multimod.substitute")}.}
+
+\item{singletons}{Logical; with \code{stream = TRUE} and \code{presolve = TRUE}, a
+row left with a single entry is written as a bound on its column and
+dropped, and a column the bounds fix at zero is dropped with its entries.
+\code{\link[=read_mps_solution]{read_mps_solution()}} returns such a column as 0 and such a row with the
+activity its column gives it; the row has no dual. Defaults to
+\code{getOption("multimod.presolve_singletons", FALSE)}.}
 }
 \value{
 Invisibly, a list of the paths written.

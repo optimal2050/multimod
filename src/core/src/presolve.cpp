@@ -27,8 +27,11 @@ constexpr uint8_t PICK_U = 2;
 
 PresolveMap presolve_map(Scan& scan, const std::vector<uint8_t>& candidate, const std::vector<uint8_t>& is_int,
                          const double* col_lo, const double* col_up, int max_pass, double tol, int threads,
-                         const std::function<void(const std::string&)>& log) {
+                         const std::function<void(const std::string&)>& log, const int* sense, const double* rhs) {
   (void)threads;
+  // single-entry rows are turned into column bounds when the senses and the
+  // right-hand sides are given
+  const bool singles = sense != nullptr && rhs != nullptr;
   const int64_t nrow = scan.nrow(), ncol = scan.ncol();
   if (!candidate.empty() && static_cast<int64_t>(candidate.size()) != nrow) throw std::runtime_error("candidate mask does not match the row count");
   if (!is_int.empty() && static_cast<int64_t>(is_int.size()) != ncol) throw std::runtime_error("integer mask does not match the column count");
@@ -63,6 +66,8 @@ PresolveMap presolve_map(Scan& scan, const std::vector<uint8_t>& candidate, cons
   std::vector<uint32_t> rstart; rstart.reserve(static_cast<size_t>(n_rows));
   std::vector<int32_t> rid; rid.reserve(static_cast<size_t>(n_rows));
   std::vector<int8_t> rlen; rlen.reserve(static_cast<size_t>(n_rows));
+  // 1: a row a doubleton may drop; 2: a row only a single entry may drop
+  std::vector<uint8_t> rkind; rkind.reserve(static_cast<size_t>(n_rows));
   size_t w = 0;
   bool sorted = true;
   for (size_t b = 0; b < scan.blocks(); ++b) {
@@ -79,6 +84,7 @@ PresolveMap presolve_map(Scan& scan, const std::vector<uint8_t>& candidate, cons
         rstart.push_back(static_cast<uint32_t>(w));
         rid.push_back(r);
         rlen.push_back(static_cast<int8_t>(e - k));
+        rkind.push_back(candidate.empty() ? 1 : candidate[r - 1]);
         for (size_t p = k; p < e; ++p, ++w) { scol[w] = bc[p]; sx[w] = bx[p]; }
       }
       k = e;
@@ -92,9 +98,9 @@ PresolveMap presolve_map(Scan& scan, const std::vector<uint8_t>& candidate, cons
     std::vector<uint32_t> perm(nr);
     std::iota(perm.begin(), perm.end(), 0u);
     std::stable_sort(perm.begin(), perm.end(), [&](uint32_t a, uint32_t b) { return rid[a] < rid[b]; });
-    std::vector<uint32_t> s2(nr); std::vector<int32_t> i2(nr); std::vector<int8_t> l2(nr);
-    for (size_t t = 0; t < nr; ++t) { s2[t] = rstart[perm[t]]; i2[t] = rid[perm[t]]; l2[t] = rlen[perm[t]]; }
-    rstart.swap(s2); rid.swap(i2); rlen.swap(l2);
+    std::vector<uint32_t> s2(nr); std::vector<int32_t> i2(nr); std::vector<int8_t> l2(nr); std::vector<uint8_t> k2(nr);
+    for (size_t t = 0; t < nr; ++t) { s2[t] = rstart[perm[t]]; i2[t] = rid[perm[t]]; l2[t] = rlen[perm[t]]; k2[t] = rkind[perm[t]]; }
+    rstart.swap(s2); rid.swap(i2); rlen.swap(l2); rkind.swap(k2);
   }
 
   std::vector<uint8_t> cflag(static_cast<size_t>(ncol), 0);
@@ -111,91 +117,14 @@ PresolveMap presolve_map(Scan& scan, const std::vector<uint8_t>& candidate, cons
     return (integer(x) ? 0 : 4) + ((cflag[x - 1] & ENDPOINT2) ? 0 : 2) + (nnz[x - 1] <= nnz[other - 1] ? 1 : 0);
   };
 
-  int passes = 0;
-  for (int pass = 1; pass <= max_pass; ++pass) {
-    // the candidates: rows with exactly two live entries. How often each
-    // column is an endpoint decides which end is eliminated.
-    int64_t ncand = 0;
-    for (size_t t = 0; t < nr; ++t) {
-      if (rlen[t] != 2) continue;
-      ++ncand;
-      int32_t u, v; double au, av;
-      endpoints(t, u, au, v, av);
-      for (int32_t c : {u, v}) {
-        uint8_t& f = cflag[c - 1];
-        f = (f & ENDPOINT1) ? static_cast<uint8_t>(f | ENDPOINT2) : static_cast<uint8_t>(f | ENDPOINT1);
-      }
-    }
-    if (ncand == 0) break;
-    // choose x (eliminated) and y (kept) per candidate; keep the first
-    // candidate of each x, then no x that is another's y, then no y that is
-    // another's x, in row order
-    for (size_t t = 0; t < nr; ++t) {
-      if (rlen[t] != 2) continue;
-      int32_t u, v; double au, av;
-      endpoints(t, u, au, v, av);
-      bool pick_u = pref(u, v) >= pref(v, u);
-      int32_t x = pick_u ? u : v, y = pick_u ? v : u;
-      double ax = pick_u ? au : av;
-      uint8_t f = pick_u ? PICK_U : 0;
-      if (!integer(x) && ax != 0 && !(cflag[x - 1] & SEEN_X)) {
-        f |= KEEP;
-        cflag[x - 1] |= SEEN_X;
-        cflag[y - 1] |= IS_Y;
-      }
-      rflag[t] = f;
-    }
-    for (size_t t = 0; t < nr; ++t) {
-      if (rlen[t] != 2 || !(rflag[t] & KEEP)) continue;
-      int32_t u, v; double au, av;
-      endpoints(t, u, au, v, av);
-      int32_t x = (rflag[t] & PICK_U) ? u : v;
-      if (cflag[x - 1] & IS_Y) rflag[t] &= static_cast<uint8_t>(~KEEP); else cflag[x - 1] |= IS_X;
-    }
-    for (size_t t = 0; t < nr; ++t) {
-      if (rlen[t] != 2 || !(rflag[t] & KEEP)) continue;
-      int32_t u, v; double au, av;
-      endpoints(t, u, au, v, av);
-      int32_t y = (rflag[t] & PICK_U) ? v : u;
-      if (cflag[y - 1] & IS_X) rflag[t] &= static_cast<uint8_t>(~KEEP);
-    }
-    // apply: bounds of x carried onto y, the elimination recorded, the row
-    // dropped, the column counts moved
-    int64_t n_el = 0;
-    for (size_t t = 0; t < nr; ++t) {
-      if (rlen[t] != 2) continue;
-      int32_t u, v; double au, av;
-      endpoints(t, u, au, v, av);
-      // the per-pass flags of the endpoints are cleared as they are visited
-      cflag[u - 1] &= static_cast<uint8_t>(~(ENDPOINT1 | ENDPOINT2 | SEEN_X | IS_Y | IS_X));
-      cflag[v - 1] &= static_cast<uint8_t>(~(ENDPOINT1 | ENDPOINT2 | SEEN_X | IS_Y | IS_X));
-      if (!(rflag[t] & KEEP)) continue;
-      bool pick_u = rflag[t] & PICK_U;
-      int32_t x = pick_u ? u : v, y = pick_u ? v : u;
-      double ax = pick_u ? au : av, ay = pick_u ? av : au;
-      double cf = -ay / ax;
-      double lo_y = cf > 0 ? clo[x - 1] / cf : cup[x - 1] / cf;
-      double up_y = cf > 0 ? cup[x - 1] / cf : clo[x - 1] / cf;
-      clo[y - 1] = std::max(clo[y - 1], lo_y);
-      cup[y - 1] = std::min(cup[y - 1], up_y);
-      M.el_col.push_back(x); M.el_ref.push_back(y); M.el_coef.push_back(cf); M.el_pass.push_back(pass);
-      elim_col[x - 1] = 1;
-      cflag[x - 1] |= THIS_PASS;
-      dropped_row[rid[t] - 1] = 1;
-      rlen[t] = -1;
-      step_ref[x - 1] = y; step_coef[x - 1] = cf;
-      // the eliminated column's other entries move to the target, and the
-      // target loses its own entry in the dropped row
-      nnz[y - 1] += nnz[x - 1] - 2;
-      nnz[x - 1] = 0;
-      ++n_el;
-    }
-    if (n_el == 0) break;
-    passes = pass;
-    if (log) log("doubletons pass " + std::to_string(pass) + ": " + std::to_string(n_el) + " columns and rows eliminated");
-    // the tracked rows after this pass: eliminated columns moved to their
-    // reference and scaled, entries on one column merged, entries within
-    // the tolerance dropped; the merges reduce the column counts
+  auto dbl = [&](size_t t) { return rlen[t] == 2 && rkind[t] == 1; };
+
+  // the tracked rows after a pass: eliminated columns moved to their
+  // reference and scaled (a column fixed at zero scales its entries to
+  // zero), entries on one column merged, entries within the tolerance
+  // dropped; the merges reduce the column counts. `n_new`: the eliminations
+  // of the pass, the last records of the map.
+  auto recompute = [&](int64_t n_new) {
     int64_t gone_total = 0;
     for (size_t t = 0; t < nr; ++t) {
       int len = rlen[t];
@@ -234,7 +163,134 @@ PresolveMap presolve_map(Scan& scan, const std::vector<uint8_t>& candidate, cons
       rlen[t] = static_cast<int8_t>(out);
     }
     if (gone_total > 0 && log) log("  " + std::to_string(gone_total) + " entries merged or cancelled in the tracked rows");
-    for (size_t k = M.el_col.size() - static_cast<size_t>(n_el); k < M.el_col.size(); ++k) cflag[M.el_col[k] - 1] &= static_cast<uint8_t>(~THIS_PASS);
+    for (size_t k = M.el_col.size() - static_cast<size_t>(n_new); k < M.el_col.size(); ++k) {
+      int32_t x = M.el_col[k];
+      cflag[x - 1] &= static_cast<uint8_t>(~THIS_PASS);
+      if (M.el_ref[k] == 0) nnz[x - 1] = 0;
+    }
+  };
+
+  int passes = 0;
+  for (int pass = 1; pass <= max_pass; ++pass) {
+    if (singles) {
+      // a row with one live entry `a*x (=, <=, >=) b` is a bound on x: the
+      // bound is taken over and the row dropped. A column the bounds fix at
+      // zero is eliminated, and its entries leave the other rows.
+      int64_t n_bnd = 0, n_fix = 0;
+      for (size_t t = 0; t < nr; ++t) {
+        if (rlen[t] != 1) continue;
+        uint32_t a = rstart[t];
+        int32_t x = scol[a];
+        double ax = sx[a];
+        if (integer(x) || std::fabs(ax) <= tol) continue;
+        if (elim_col[x - 1] && !(cflag[x - 1] & THIS_PASS)) continue;
+        int32_t r = rid[t];
+        double b = rhs[r - 1] / ax;
+        int s = sense[r - 1];
+        if (ax < 0 && s != 0) s = 3 - s;
+        if (s == 0 || s == 2) clo[x - 1] = std::max(clo[x - 1], b);
+        if (s == 0 || s == 1) cup[x - 1] = std::min(cup[x - 1], b);
+        M.rb_row.push_back(r); M.rb_col.push_back(x); M.rb_coef.push_back(ax);
+        dropped_row[r - 1] = 1;
+        rlen[t] = -1;
+        nnz[x - 1] -= 1;
+        ++n_bnd;
+        if (!elim_col[x - 1] && clo[x - 1] == 0.0 && cup[x - 1] == 0.0) {
+          M.el_col.push_back(x); M.el_ref.push_back(0); M.el_coef.push_back(0.0); M.el_pass.push_back(pass);
+          elim_col[x - 1] = 1;
+          cflag[x - 1] |= THIS_PASS;
+          step_ref[x - 1] = x; step_coef[x - 1] = 0.0;
+          ++n_fix;
+        }
+      }
+      if (n_bnd > 0) {
+        passes = pass;
+        if (log) log("single-entry rows pass " + std::to_string(pass) + ": " + std::to_string(n_bnd) +
+                     " rows turned into bounds, " + std::to_string(n_fix) + " columns fixed at zero");
+      }
+      if (n_fix > 0) { recompute(n_fix); continue; }
+    }
+    // the candidates: rows with exactly two live entries. How often each
+    // column is an endpoint decides which end is eliminated.
+    int64_t ncand = 0;
+    for (size_t t = 0; t < nr; ++t) {
+      if (!dbl(t)) continue;
+      ++ncand;
+      int32_t u, v; double au, av;
+      endpoints(t, u, au, v, av);
+      for (int32_t c : {u, v}) {
+        uint8_t& f = cflag[c - 1];
+        f = (f & ENDPOINT1) ? static_cast<uint8_t>(f | ENDPOINT2) : static_cast<uint8_t>(f | ENDPOINT1);
+      }
+    }
+    if (ncand == 0) break;
+    // choose x (eliminated) and y (kept) per candidate; keep the first
+    // candidate of each x, then no x that is another's y, then no y that is
+    // another's x, in row order
+    for (size_t t = 0; t < nr; ++t) {
+      if (!dbl(t)) continue;
+      int32_t u, v; double au, av;
+      endpoints(t, u, au, v, av);
+      bool pick_u = pref(u, v) >= pref(v, u);
+      int32_t x = pick_u ? u : v, y = pick_u ? v : u;
+      double ax = pick_u ? au : av;
+      uint8_t f = pick_u ? PICK_U : 0;
+      if (!integer(x) && ax != 0 && !(cflag[x - 1] & SEEN_X)) {
+        f |= KEEP;
+        cflag[x - 1] |= SEEN_X;
+        cflag[y - 1] |= IS_Y;
+      }
+      rflag[t] = f;
+    }
+    for (size_t t = 0; t < nr; ++t) {
+      if (!dbl(t) || !(rflag[t] & KEEP)) continue;
+      int32_t u, v; double au, av;
+      endpoints(t, u, au, v, av);
+      int32_t x = (rflag[t] & PICK_U) ? u : v;
+      if (cflag[x - 1] & IS_Y) rflag[t] &= static_cast<uint8_t>(~KEEP); else cflag[x - 1] |= IS_X;
+    }
+    for (size_t t = 0; t < nr; ++t) {
+      if (!dbl(t) || !(rflag[t] & KEEP)) continue;
+      int32_t u, v; double au, av;
+      endpoints(t, u, au, v, av);
+      int32_t y = (rflag[t] & PICK_U) ? v : u;
+      if (cflag[y - 1] & IS_X) rflag[t] &= static_cast<uint8_t>(~KEEP);
+    }
+    // apply: bounds of x carried onto y, the elimination recorded, the row
+    // dropped, the column counts moved
+    int64_t n_el = 0;
+    for (size_t t = 0; t < nr; ++t) {
+      if (!dbl(t)) continue;
+      int32_t u, v; double au, av;
+      endpoints(t, u, au, v, av);
+      // the per-pass flags of the endpoints are cleared as they are visited
+      cflag[u - 1] &= static_cast<uint8_t>(~(ENDPOINT1 | ENDPOINT2 | SEEN_X | IS_Y | IS_X));
+      cflag[v - 1] &= static_cast<uint8_t>(~(ENDPOINT1 | ENDPOINT2 | SEEN_X | IS_Y | IS_X));
+      if (!(rflag[t] & KEEP)) continue;
+      bool pick_u = rflag[t] & PICK_U;
+      int32_t x = pick_u ? u : v, y = pick_u ? v : u;
+      double ax = pick_u ? au : av, ay = pick_u ? av : au;
+      double cf = -ay / ax;
+      double lo_y = cf > 0 ? clo[x - 1] / cf : cup[x - 1] / cf;
+      double up_y = cf > 0 ? cup[x - 1] / cf : clo[x - 1] / cf;
+      clo[y - 1] = std::max(clo[y - 1], lo_y);
+      cup[y - 1] = std::min(cup[y - 1], up_y);
+      M.el_col.push_back(x); M.el_ref.push_back(y); M.el_coef.push_back(cf); M.el_pass.push_back(pass);
+      elim_col[x - 1] = 1;
+      cflag[x - 1] |= THIS_PASS;
+      dropped_row[rid[t] - 1] = 1;
+      rlen[t] = -1;
+      step_ref[x - 1] = y; step_coef[x - 1] = cf;
+      // the eliminated column's other entries move to the target, and the
+      // target loses its own entry in the dropped row
+      nnz[y - 1] += nnz[x - 1] - 2;
+      nnz[x - 1] = 0;
+      ++n_el;
+    }
+    if (n_el == 0) break;
+    passes = pass;
+    if (log) log("doubletons pass " + std::to_string(pass) + ": " + std::to_string(n_el) + " columns and rows eliminated");
+    recompute(n_el);
   }
   M.passes = passes;
 
@@ -244,6 +300,9 @@ PresolveMap presolve_map(Scan& scan, const std::vector<uint8_t>& candidate, cons
   std::vector<double> final_coef(static_cast<size_t>(ncol), 1.0);
   for (size_t k = M.el_col.size(); k-- > 0;) {
     int32_t x = M.el_col[k], y = M.el_ref[k];
+    // a column fixed at zero has no reference, and neither has one that
+    // resolves to it
+    if (y == 0 || final_ref[y - 1] == 0) { final_ref[x - 1] = 0; final_coef[x - 1] = 0.0; continue; }
     final_ref[x - 1] = final_ref[y - 1];
     final_coef[x - 1] = M.el_coef[k] * final_coef[y - 1];
   }

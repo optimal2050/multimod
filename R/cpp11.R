@@ -44,8 +44,8 @@ mm_scan_attach <- function(scan, sink) {
   invisible(.Call(`_multimod_mm_scan_attach`, scan, sink))
 }
 
-mm_presolve_map <- function(scan, candidate, is_int, col_lo, col_up, max_pass, tol, threads, verbose) {
-  .Call(`_multimod_mm_presolve_map`, scan, candidate, is_int, col_lo, col_up, max_pass, tol, threads, verbose)
+mm_presolve_map <- function(scan, candidate, is_int, col_lo, col_up, max_pass, tol, threads, verbose, sense, rhs) {
+  .Call(`_multimod_mm_presolve_map`, scan, candidate, is_int, col_lo, col_up, max_pass, tol, threads, verbose, sense, rhs)
 }
 
 mm_map_positions <- function(map, what) {

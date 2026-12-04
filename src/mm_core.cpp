@@ -321,10 +321,16 @@ void mm_sink_map(sexp sink, integers ired, integers jred, integers ref, doubles 
 std::vector<uint8_t> mask_of(sexp x) {
   std::vector<uint8_t> out;
   if (x == R_NilValue) return out;
-  if (TYPEOF(x) != LGLSXP) stop("a logical vector was expected");
   R_xlen_t n = Rf_xlength(x);
-  const int* l = LOGICAL(x);
   out.resize(static_cast<size_t>(n));
+  if (TYPEOF(x) == INTSXP) {
+    // levels: 0, 1 or 2
+    const int* v = INTEGER(x);
+    for (R_xlen_t k = 0; k < n; ++k) out[k] = (v[k] == 1 || v[k] == 2) ? static_cast<uint8_t>(v[k]) : 0;
+    return out;
+  }
+  if (TYPEOF(x) != LGLSXP) stop("a logical or integer vector was expected");
+  const int* l = LOGICAL(x);
   for (R_xlen_t k = 0; k < n; ++k) out[k] = (l[k] == TRUE) ? 1 : 0;
   return out;
 }
@@ -356,14 +362,24 @@ void mm_scan_attach(sexp scan, sexp sink) {
 // core (external pointer); the eliminated table comes back as vectors.
 [[cpp11::register]]
 list mm_presolve_map(sexp scan, sexp candidate, sexp is_int, doubles col_lo, doubles col_up, int max_pass,
-                     double tol, int threads, bool verbose) {
+                     double tol, int threads, bool verbose, sexp sense, sexp rhs) {
   external_pointer<multimod::Scan> p(scan);
   if (col_lo.size() != p->ncol() || col_up.size() != p->ncol()) stop("column bounds do not match the column count");
+  // senses (0 ==, 1 <=, 2 >=) and right-hand sides: with both, single-entry
+  // rows become bounds
+  const int* sn = nullptr;
+  const double* rh = nullptr;
+  if (sense != R_NilValue && rhs != R_NilValue) {
+    if (TYPEOF(sense) != INTSXP || TYPEOF(rhs) != REALSXP) stop("sense must be integer and rhs double");
+    if (Rf_xlength(sense) != p->nrow() || Rf_xlength(rhs) != p->nrow()) stop("sense and rhs do not match the row count");
+    sn = INTEGER(sense);
+    rh = REAL(rhs);
+  }
   std::unique_ptr<multimod::PresolveMap> m(new multimod::PresolveMap());
   std::function<void(const std::string&)> log;
   if (verbose) log = [](const std::string& s) { message(s.c_str()); };
   try {
-    *m = multimod::presolve_map(*p, mask_of(candidate), mask_of(is_int), REAL(col_lo), REAL(col_up), max_pass, tol, threads, log);
+    *m = multimod::presolve_map(*p, mask_of(candidate), mask_of(is_int), REAL(col_lo), REAL(col_up), max_pass, tol, threads, log, sn, rh);
   } catch (const cpp11::unwind_exception&) {
     throw;  // an R condition or interrupt raised by the log
   } catch (const std::exception& e) {
@@ -372,12 +388,15 @@ list mm_presolve_map(sexp scan, sexp candidate, sexp is_int, doubles col_lo, dou
   sexp col = int_vector(m->el_col), ref = int_vector(m->el_ref), coef = dbl_vector(m->el_coef), pass = int_vector(m->el_pass);
   std::vector<int32_t>().swap(m->el_col); std::vector<int32_t>().swap(m->el_ref);
   std::vector<double>().swap(m->el_coef); std::vector<int32_t>().swap(m->el_pass);
+  sexp rb_row = int_vector(m->rb_row), rb_col = int_vector(m->rb_col), rb_coef = dbl_vector(m->rb_coef);
+  std::vector<int32_t>().swap(m->rb_row); std::vector<int32_t>().swap(m->rb_col); std::vector<double>().swap(m->rb_coef);
   double crossing = static_cast<double>(m->crossing);
   int passes = m->passes;
   external_pointer<multimod::PresolveMap> ptr(m.release());
   return writable::list({
     "map"_nm = sexp(static_cast<SEXP>(ptr)),
     "col"_nm = col, "ref"_nm = ref, "coef"_nm = coef, "pass"_nm = pass,
+    "rb_row"_nm = rb_row, "rb_col"_nm = rb_col, "rb_coef"_nm = rb_coef,
     "crossing"_nm = as_sexp(crossing), "passes"_nm = as_sexp(passes)});
 }
 

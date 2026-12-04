@@ -87,10 +87,10 @@ extern "C" SEXP _multimod_mm_scan_attach(SEXP scan, SEXP sink) {
   END_CPP11
 }
 // mm_core.cpp
-list mm_presolve_map(sexp scan, sexp candidate, sexp is_int, doubles col_lo, doubles col_up, int max_pass, double tol, int threads, bool verbose);
-extern "C" SEXP _multimod_mm_presolve_map(SEXP scan, SEXP candidate, SEXP is_int, SEXP col_lo, SEXP col_up, SEXP max_pass, SEXP tol, SEXP threads, SEXP verbose) {
+list mm_presolve_map(sexp scan, sexp candidate, sexp is_int, doubles col_lo, doubles col_up, int max_pass, double tol, int threads, bool verbose, sexp sense, sexp rhs);
+extern "C" SEXP _multimod_mm_presolve_map(SEXP scan, SEXP candidate, SEXP is_int, SEXP col_lo, SEXP col_up, SEXP max_pass, SEXP tol, SEXP threads, SEXP verbose, SEXP sense, SEXP rhs) {
   BEGIN_CPP11
-    return cpp11::as_sexp(mm_presolve_map(cpp11::as_cpp<cpp11::decay_t<sexp>>(scan), cpp11::as_cpp<cpp11::decay_t<sexp>>(candidate), cpp11::as_cpp<cpp11::decay_t<sexp>>(is_int), cpp11::as_cpp<cpp11::decay_t<doubles>>(col_lo), cpp11::as_cpp<cpp11::decay_t<doubles>>(col_up), cpp11::as_cpp<cpp11::decay_t<int>>(max_pass), cpp11::as_cpp<cpp11::decay_t<double>>(tol), cpp11::as_cpp<cpp11::decay_t<int>>(threads), cpp11::as_cpp<cpp11::decay_t<bool>>(verbose)));
+    return cpp11::as_sexp(mm_presolve_map(cpp11::as_cpp<cpp11::decay_t<sexp>>(scan), cpp11::as_cpp<cpp11::decay_t<sexp>>(candidate), cpp11::as_cpp<cpp11::decay_t<sexp>>(is_int), cpp11::as_cpp<cpp11::decay_t<doubles>>(col_lo), cpp11::as_cpp<cpp11::decay_t<doubles>>(col_up), cpp11::as_cpp<cpp11::decay_t<int>>(max_pass), cpp11::as_cpp<cpp11::decay_t<double>>(tol), cpp11::as_cpp<cpp11::decay_t<int>>(threads), cpp11::as_cpp<cpp11::decay_t<bool>>(verbose), cpp11::as_cpp<cpp11::decay_t<sexp>>(sense), cpp11::as_cpp<cpp11::decay_t<sexp>>(rhs)));
   END_CPP11
 }
 // mm_core.cpp
@@ -179,7 +179,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_multimod_mm_map_positions",  (DL_FUNC) &_multimod_mm_map_positions,   2},
     {"_multimod_mm_map_vectors",    (DL_FUNC) &_multimod_mm_map_vectors,     1},
     {"_multimod_mm_mps_write",      (DL_FUNC) &_multimod_mm_mps_write,      11},
-    {"_multimod_mm_presolve_map",   (DL_FUNC) &_multimod_mm_presolve_map,    9},
+    {"_multimod_mm_presolve_map",   (DL_FUNC) &_multimod_mm_presolve_map,   11},
     {"_multimod_mm_scan_add",       (DL_FUNC) &_multimod_mm_scan_add,        4},
     {"_multimod_mm_scan_attach",    (DL_FUNC) &_multimod_mm_scan_attach,     2},
     {"_multimod_mm_scan_close",     (DL_FUNC) &_multimod_mm_scan_close,      1},

@@ -218,14 +218,25 @@ lp_presolve <- function(lp, steps = "doubletons", max_pass = 50L,
 #' @keywords internal
 #' @noRd
 .mx_presolve_map <- function(scan, sense, rhs, col_lo, col_up, vtype = NULL,
-                             max_pass = 50L, tol = 1e-12, verbose = FALSE, full = FALSE) {
+                             max_pass = 50L, tol = 1e-12, verbose = FALSE, full = FALSE,
+                             singletons = FALSE) {
   ncol <- length(col_lo)
   int <- .mx_int_cols(vtype, ncol)
   cand <- sense == "==" & rhs == 0
-  m <- mm_presolve_map(
-    scan, cand, int, as.numeric(col_lo), as.numeric(col_up),
-    as.integer(max_pass), as.numeric(tol), .mx_threads(), isTRUE(verbose)
-  )
+  if (isTRUE(singletons)) {
+    # every other tracked row can still be dropped as a single-entry row
+    m <- mm_presolve_map(
+      scan, ifelse(cand, 1L, 2L), int, as.numeric(col_lo), as.numeric(col_up),
+      as.integer(max_pass), as.numeric(tol), .mx_threads(), isTRUE(verbose),
+      match(sense, c("==", "<=", ">=")) - 1L, as.numeric(rhs)
+    )
+  } else {
+    m <- mm_presolve_map(
+      scan, cand, int, as.numeric(col_lo), as.numeric(col_up),
+      as.integer(max_pass), as.numeric(tol), .mx_threads(), isTRUE(verbose),
+      NULL, NULL
+    )
+  }
   if (m$crossing > 0) {
     warning("presolve: ", m$crossing, " column(s) have crossing bounds after ",
       "substitution; the LP is infeasible.",
@@ -234,7 +245,12 @@ lp_presolve <- function(lp, steps = "doubletons", max_pass = 50L,
   }
   out <- list(
     map = m$map,
-    eliminated = data.table::data.table(col = m$col, ref = m$ref, coef = m$coef, pass = m$pass),
+    # a column fixed at zero has no reference
+    eliminated = data.table::data.table(
+      col = m$col, ref = ifelse(m$ref == 0L, NA_integer_, m$ref), coef = m$coef, pass = m$pass
+    ),
+    # the single-entry rows turned into bounds: the row, its column, its entry
+    rowbounds = data.table::data.table(row = m$rb_row, col = m$rb_col, coef = m$rb_coef),
     passes = m$passes
   )
   # the map's full-index vectors are left in the core; `full = TRUE` brings
@@ -409,7 +425,8 @@ lp_presolve <- function(lp, steps = "doubletons", max_pass = 50L,
   if (fill_eliminated && !is.null(eliminated) && nrow(eliminated)) {
     for (p in sort(unique(eliminated$pass), decreasing = TRUE)) {
       e <- eliminated[eliminated$pass == p]
-      out[e$col] <- e$coef * out[e$ref]
+      # a column without a reference is fixed at zero
+      out[e$col] <- ifelse(is.na(e$ref), 0, e$coef * out[e$ref])
     }
   }
   out

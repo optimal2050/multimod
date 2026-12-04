@@ -148,6 +148,7 @@ void Sink::remap(const int* ired, const int* jred, const int* ref, const double*
       int32_t c = e.col;
       double x = e.x;
       if (jred[c] == 0) {                             // an eliminated column
+        if (ref[c] == 0) continue;                    // fixed at zero
         x *= coef[c];
         c = ref[c] - 1;
         if (c < 0 || jred[c] == 0) throw std::runtime_error("substitution refers to an eliminated column");
@@ -208,6 +209,7 @@ void Sink::write(const int* i, const int* j, const double* x, int64_t n) {
     if (ired_[r - 1] == 0) continue;                 // an eliminated row
     double v = x[k];
     if (jred_[c - 1] == 0) {                         // an eliminated column
+      if (ref_[c - 1] == 0) continue;                // fixed at zero
       v *= coef_[c - 1];
       c = ref_[c - 1];
       if (c < 1 || jred_[c - 1] == 0) throw std::runtime_error("substitution refers to an eliminated column");
@@ -302,7 +304,10 @@ int64_t write_mps(const std::string& file, const Sink& sink, const LpInput& lp, 
     int64_t c = lp.obj_j[k] - 1;
     double v = lp.obj_x[k];
     if (c < 0 || c >= lp.ncol_full) throw std::runtime_error("objective column outside the LP");
-    if (map && map->jred[c] == 0) { v *= map->coef[c]; c = map->ref[c] - 1; }
+    if (map && map->jred[c] == 0) {
+      if (map->ref[c] == 0) continue;                 // a column fixed at zero
+      v *= map->coef[c]; c = map->ref[c] - 1;
+    }
     int64_t cr = map ? map->jred[c] - 1 : c;
     if (cr < 0) throw std::runtime_error("objective refers to an eliminated column");
     obj[cr] += v;
