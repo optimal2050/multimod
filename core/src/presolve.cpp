@@ -313,6 +313,14 @@ PresolveMap presolve_map(Scan& scan, const std::vector<uint8_t>& candidate, cons
   for (int64_t c = 0; c < ncol; ++c) {
     if (elim_col[c]) { M.ref[c] = final_ref[c]; M.coef[c] = final_coef[c]; }
     else M.jred[c] = ++nj;
+    // bounds equal within the tolerance (from separate >= and <= rows, crossed
+    // or not by rounding) become one fixed value: solvers reject lo > up exactly
+    if (std::isfinite(clo[c]) && std::isfinite(cup[c]) && clo[c] != cup[c] &&
+        std::fabs(clo[c] - cup[c]) <= 1e-9 * std::max({1.0, std::fabs(clo[c]), std::fabs(cup[c])})) {
+      double v = 0.5 * (clo[c] + cup[c]);
+      clo[c] = v;
+      cup[c] = v;
+    }
     if (clo[c] > cup[c] + 1e-9 * std::max(1.0, std::fabs(clo[c]))) ++M.crossing;
   }
   M.ired.assign(static_cast<size_t>(nrow), 0);

@@ -6,6 +6,8 @@
 * `write_mps()` gains `singletons`: with `stream = TRUE` and `presolve = TRUE`
   a row left with one entry is written as a bound on its column, and a column
   the bounds fix at zero is dropped. `read_mps_solution()` restores both.
+  Bounds equal within 1e-9 (relative), crossed or not, are written as one
+  fixed value; a wider crossing stops the write.
 
 * `write_mps(stream = TRUE)` writes `<base>_symbols.csv`: the parameters and
   mappings read, and the rows and columns built.

@@ -107,3 +107,18 @@ test_that("the fixture solves to the same optimum with single-entry rows dropped
     expect_equal(s$dual$value, ax, tolerance = 1e-6)
   }
 })
+
+test_that("bounds from a >= and a <= row one rounding apart become one fixed value", {
+  ns <- asNamespace("multimod")
+  # x1 >= b and x1 <= b - 1 ulp, as two stocks calculated separately give them
+  b <- 4602.6340225
+  b_up <- b - 2 * .Machine$double.eps * b
+  expect_gt(b, b_up)
+  scan <- ns$mm_scan_open(2, 1, 4L, c(2L, 2L), 1L)
+  ns$mm_scan_add(scan, c(1L, 2L), c(1L, 1L), c(1, 1))
+  expect_no_warning(
+    m <- ns$.mx_presolve_map(scan, c(">=", "<="), c(b, b_up), 0, Inf, singletons = TRUE, full = TRUE)
+  )
+  expect_identical(m$col_lo[1], m$col_up[1])
+  expect_equal(m$col_lo[1], b, tolerance = 1e-12)
+})

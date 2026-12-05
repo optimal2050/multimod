@@ -398,6 +398,16 @@ int64_t write_mps(const std::string& file, const Sink& sink, const LpInput& lp, 
     std::string cn = "c" + std::to_string(c);
     if (lo == 0.0 && is_inf(up) && up > 0) continue;
     if (is_inf(lo) && is_inf(up)) { s += " FR BND  " + cn + "\n"; emit(); continue; }
+    // bounds equal within the tolerance are one fixed value; a wider crossing
+    // is an infeasible LP, stopped here rather than handed to a solver
+    if (!is_inf(lo) && !is_inf(up) && lo != up) {
+      double gap = std::fabs(lo - up), scale = std::max({1.0, std::fabs(lo), std::fabs(up)});
+      if (gap <= 1e-9 * scale) { lo = up = 0.5 * (lo + up); }
+      else if (lo > up) {
+        throw std::runtime_error("column " + cn + " has crossing bounds (lower " + std::to_string(lo) +
+                                 " > upper " + std::to_string(up) + "): the LP is infeasible");
+      }
+    }
     if (lo == up) { s += " FX BND  " + cn + "  "; fmt_num(lo, s); s += '\n'; emit(); continue; }
     if (is_inf(lo)) {
       s += " MI BND  " + cn + "\n";
