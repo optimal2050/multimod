@@ -1121,16 +1121,16 @@ as_latex.where <- function(x, inline_where = NULL, ...) {
   out
 }
 
-#' @export
-#' @method as_latex mm_equation
-as_latex.mm_equation <- function(x,
-                                 # math_env = "equation",
-                                 brackets_dims = NULL,
-                                 subscript_dims = is.null(brackets_dims),
-                                 inline_where = NULL,
-                                 subsection_number = FALSE,
-                                 max_len = 100,
-                                 ...) {
+# The pieces of a rendered equation, before any page layout: the rows of the
+# `aligned` body, the index and domain of the header, and the definitions of
+# the `where` placeholders. `as_latex.mm_equation()` and `equation_latex()`
+# both assemble from this.
+.equation_latex_parts <- function(x,
+                                  brackets_dims = NULL,
+                                  subscript_dims = is.null(brackets_dims),
+                                  inline_where = NULL,
+                                  max_len = 100,
+                                  ...) {
   if (is.null(inline_where)) {
     inline_where <- getOption("multimod.render_where_inline", FALSE)
   }
@@ -1168,10 +1168,7 @@ as_latex.mm_equation <- function(x,
 
   body <- replace_mapping_placeholders(body)
 
-  # Equation name and descriptor
-  preamble <- character()
-
-  # Construct preamble for equation output. Index naming falls back in order:
+  # The equation's own indices. Index naming falls back in order:
   # dims_index_aliases (iterator variables), then model$index_aliases passed
   # through `...`, then the dims themselves (set names).
   extra_args <- list(...)
@@ -1230,95 +1227,90 @@ as_latex.mm_equation <- function(x,
     use_index_aliases = TRUE, ...
   )
 
-  preamble <- character()
-  subsection <- if (subsection_number) "subsection" else "subsection*"
-
-  desc_text <- sanitize_description(x$desc, x$name)
-  header <- paste0("\\textbf{", as_latex(x$name), "}")
-  if (nzchar(desc_text)) {
-    header <- paste0(header, " -- \\textit{", as_latex(desc_text), "}")
+  # Definitions of the `where` placeholders, in the order they appear.
+  where <- character()
+  if (!inline_where) {
+    where_map <- extract_where_nodes(x)
+    for (nm in names(where_map)) {
+      where[[nm]] <- as_latex(where_map[[nm]]$content, inline_where = TRUE, ...)
+    }
   }
-  preamble <- c(preamble, paste0("\\", subsection, "{", header, "}"))
-  # dims and mapping
-  # preamble <- c(
-  # preamble,
-  # paste0("\\quad$\\textbf{", as_latex(x$name), "}_{", dims_latex, "}$"),
-  # paste0("$\\mid\\left\\{", dims_latex,"\\right\\} \\in ", mapping_latex, "$ \\\\")
-  # )
-  preamble <- c(preamble, paste0("\\quad$\\textbf{", as_latex(x$name), "}"))
-  if (!is.null(eq_dims) && length(eq_dims) > 0 && nchar(dims_latex) > 0) {
+
+  list(
+    name = as_latex(x$name),
+    desc = sanitize_description(x$desc, x$name),
+    index = if (!is.null(eq_dims) && length(eq_dims) > 0) dims_latex else "",
+    domain = mapping_latex,
+    relation = rel,
+    body = body,
+    where = where
+  )
+}
+
+#' @export
+#' @method as_latex mm_equation
+as_latex.mm_equation <- function(x,
+                                 # math_env = "equation",
+                                 brackets_dims = NULL,
+                                 subscript_dims = is.null(brackets_dims),
+                                 inline_where = NULL,
+                                 subsection_number = FALSE,
+                                 max_len = 100,
+                                 ...) {
+  parts <- .equation_latex_parts(x,
+    brackets_dims = brackets_dims, subscript_dims = subscript_dims,
+    inline_where = inline_where, max_len = max_len, ...
+  )
+  dims_latex <- parts$index
+
+  subsection <- if (subsection_number) "subsection" else "subsection*"
+  header <- paste0("\\textbf{", parts$name, "}")
+  if (nzchar(parts$desc)) {
+    header <- paste0(header, " -- \\textit{", as_latex(parts$desc), "}")
+  }
+  preamble <- paste0("\\", subsection, "{", header, "}")
+  preamble <- c(preamble, paste0("\\quad$\\textbf{", parts$name, "}"))
+  if (nchar(dims_latex) > 0) {
     preamble <- c(preamble, paste0("_{", dims_latex, "}$"))
   } else {
     preamble[length(preamble)] <- paste0(preamble[length(preamble)], "$")
   }
-  if (!is.null(mapping_latex)) {
+  if (!is.null(parts$domain)) {
     preamble <- c(
       preamble,
       paste0(
         "$\\mid\\left\\{", dims_latex, "\\right\\} \\in ",
-        mapping_latex, "$ \\\\"
+        parts$domain, "$ \\\\"
       )
     )
   }
 
-  # Prepare where: block if needed
+  # The `where:` block, set in as many columns as the longest definition allows
   where_lines <- character()
-  wh_len <- integer(0)
-  where_cols <- 1
-  if (!inline_where) {
-    where_map <- extract_where_nodes(x)
-    # max lenth of where_map
-    # wh_len <- sapply(where_map, function(x) estimate_latex_length(as_latex(x, ...)))
-    if (length(where_map) > 0) {
-      where_lines <- character()
-      for (nm in names(where_map)) {
-        def <- as_latex(where_map[[nm]]$content, inline_where = TRUE, ...)
-        # def <- replace_mapping_placeholders(def)
-        # nm_greek <- replace_mapping_placeholders(nm)
-        where_lines <- c(
-          where_lines,
-          # paste0("\\hspace*{2em}$\\texttt{", nm, "} = ", def, "$ \\"))
-          replace_mapping_placeholders(
-            paste0("$\\texttt{", nm, "} := ", def, "$ \\\\")
-          )
-        )
-      }
-      wh_len <- sapply(where_lines, function(x) estimate_latex_length(x))
-      where_cols <- max(1, round(90 / (max(wh_len) + 4)))
-      where_cols <- min(where_cols, length(wh_len))
-      if (where_cols > 1) {
-        where_lines <- c( # "\\textbf{where:}",
-          # "\\begin{flushleft}",
-          # "\\begin{multicols}{0}",
-          paste0("\\begin{multicols}{", where_cols, "}"),
-          where_lines,
-          # "\\end{flushleft}",
-          "\\end{multicols}"
-        )
-      }
-      where_lines <- c("\\texttt{where:} \\\\", where_lines)
-
-      # where_lines <- c("\\textbf{where:}",
-      #                  # "\\begin{flushleft}",
-      #                  # "\\begin{multicols}{0}",
-      #                  paste0("\\begin{multicols}{", where_cols, "}"),
-      #                  where_lines,
-      #                  # "\\end{flushleft}",
-      #                  "\\end{multicols}")
+  if (length(parts$where) > 0) {
+    where_lines <- replace_mapping_placeholders(
+      paste0("$\\texttt{", names(parts$where), "} := ", parts$where, "$ \\\\")
+    )
+    wh_len <- sapply(where_lines, function(x) estimate_latex_length(x))
+    where_cols <- max(1, round(90 / (max(wh_len) + 4)))
+    where_cols <- min(where_cols, length(wh_len))
+    if (where_cols > 1) {
+      where_lines <- c(
+        paste0("\\begin{multicols}{", where_cols, "}"),
+        where_lines,
+        "\\end{multicols}"
+      )
     }
+    where_lines <- c("\\texttt{where:} \\\\", where_lines)
   }
 
-  # Final output
   out <- c(
     "\\begin{flushleft}",
     paste(preamble, collapse = " \n"),
     "\\begin{equation*}",
     "\\begin{adjustbox}{max width=\\textwidth}",
-    # paste0("\\begin{adjustbox}{", where_cols, "}"),
     "$\\begin{aligned}",
-    # begin_math_env(math_env),
-    body,
-    # end_math_env(math_env),
+    parts$body,
     "\\end{aligned}$",
     "\\end{adjustbox}",
     "\\end{equation*}",
@@ -1328,6 +1320,77 @@ as_latex.mm_equation <- function(x,
   )
 
   paste(out, collapse = "\n")
+}
+
+# An equation without its conditions: every `when` node gives way to what it
+# guards, so a conditional term reads as the plain term and a restricted sum
+# runs over its bare index.
+.drop_conditions <- function(x) {
+  if (inherits(x, "when")) {
+    return(.drop_conditions(x$then))
+  }
+  if (is.list(x) && !is.data.frame(x)) {
+    for (i in seq_along(x)) {
+      if (!is.null(x[[i]])) x[[i]] <- .drop_conditions(x[[i]])
+    }
+  }
+  x
+}
+
+#' The parts of a typeset equation
+#'
+#' Renders an equation to LaTeX and returns its pieces separately -- header
+#' fields, the body, the definitions of lifted conditions -- with no page
+#' layout around them. [as_latex()] gives the same equation as one block for a
+#' LaTeX document; this form is for placing the math elsewhere (a web page, a
+#' slide, another typesetting system).
+#'
+#' @param x An `mm_equation`.
+#' @param model The model the equation belongs to; supplies the short index
+#'   names (`model$index_aliases`). `NULL` to use set names.
+#' @param maps What happens to the conditions inside the body (the maps and
+#'   comparisons that restrict a term or a sum). `"where"` replaces each by a
+#'   placeholder \eqn{\psi_i} and returns its definition in `where`; `"drop"`
+#'   removes them, leaving the bare structure of the equation; `"inline"`
+#'   leaves them in place.
+#' @param max_len Approximate line length at which the body is broken.
+#' @param ... Passed to [as_latex()] for the nested nodes.
+#'
+#' @return A list of LaTeX strings: `name`, `desc` (plain text), `index` (the
+#'   equation's indices, `""` for a scalar), `domain` (the map the equation is
+#'   declared over, or `NULL`), `relation`, `body` (the rows of an `aligned`
+#'   environment, joined by newlines) and `where` (a named character vector,
+#'   placeholder to definition; empty unless `maps = "where"`). The equation's
+#'   own domain is reported in every mode.
+#' @seealso [as_latex()], [write_latex()], [remap_ast_elements()].
+#' @export
+#' @examples
+#' eq <- example_models$toy$equations$eqCapLim
+#' parts <- equation_latex(eq, model = example_models$toy)
+#' cat(parts$body)
+equation_latex <- function(x, model = NULL,
+                           maps = c("where", "drop", "inline"),
+                           max_len = 100, ...) {
+  if (!inherits(x, "mm_equation")) {
+    stop("`x` must be an mm_equation.", call. = FALSE)
+  }
+  maps <- match.arg(maps)
+  if (maps == "where") {
+    x <- remap_ast_elements(x, list(when = "condition"))
+  } else if (maps == "drop") {
+    for (side in c("lhs", "rhs")) x[[side]] <- .drop_conditions(x[[side]])
+  }
+  parts <- .equation_latex_parts(x,
+    inline_where = maps != "where", max_len = max_len, model = model, ...
+  )
+  if (length(parts$where)) {
+    names(parts$where) <- replace_mapping_placeholders(
+      paste0("\\texttt{", names(parts$where), "}")
+    )
+    parts$where[] <- replace_mapping_placeholders(parts$where)
+  }
+  parts$body <- paste(parts$body, collapse = "\n")
+  parts
 }
 
 # Helper: Collapse multiple LaTeX environments (string or character vector)

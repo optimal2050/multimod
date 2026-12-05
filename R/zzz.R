@@ -24,7 +24,7 @@ NULL
 # Column names used in data.table / dplyr expressions, and R6 bindings.
 utils::globalVariables(c(
   ".", "value", "n", "self", "private", "min_val", "max_val",
-  ".N", "lo", "up"
+  ".N", "lo", "up", ".data"
 ))
 
 # Package-level state (e.g. whether Julia was initialised in this session);

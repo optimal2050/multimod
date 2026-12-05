@@ -66,4 +66,4 @@ Config/testthat/edition: 3
 VignetteBuilder: knitr
 LazyData: true
 Config/Needs/website: rmarkdown
-Config/roxygen2/version: 8.1.1
+Config/roxygen2/version: 8.1.2

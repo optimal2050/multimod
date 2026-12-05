@@ -156,6 +156,7 @@ model_to_lp <- function(model, col_index = NULL, row_index = NULL,
       as.numeric(difftime(Sys.time(), t0, units = "secs"))
     ))
   }
+  class(lp) <- c("mm_lp", "list")
   lp
 }
 
