@@ -506,6 +506,7 @@ read_mps_solution <- function(sol, index_dir = NULL, col_index = NULL,
   if (!is.null(ired)) data.table::set(dual, j = "ired", value = NULL)
   for (cl in intersect(c("bcol", "bcoef"), names(dual))) data.table::set(dual, j = cl, value = NULL)
   n_rows <- if (is.null(ired)) nrow(ri) else sum(!is.na(ired))
+  decoded <- rep(FALSE, nrow(ri))
   if (is.null(sol$rows) || !nrow(sol$rows)) {
     # cuOpt writes primal values only. An absent dual section is a property of
     # the solver, not a damaged file, so the rows carry NA rather than erroring.
@@ -533,11 +534,22 @@ read_mps_solution <- function(sol, index_dir = NULL, col_index = NULL,
         # column's value times the row's entry
         b <- which(!is.na(ri$bcol))
         rv[b] <- ri$bcoef[b] * primal$value[ri$bcol[b]]
+        # ... and its dual is the reduced cost that bound left on the column
+        rb <- .bound_row_duals(
+          ri, b, ci, elim, primal$value, primal$reduced_cost,
+          identical(attr(col_index, "objective")$sense, "max")
+        )
+        rmg[b] <- rb$dual
+        decoded[b[!is.na(rb$dual)]] <- TRUE
+        if (length(rb$cleared)) {
+          data.table::set(primal, i = rb$cleared, j = "reduced_cost", value = 0)
+        }
       }
     }
     data.table::set(dual, j = "value", value = rv)
     data.table::set(dual, j = "marginal", value = rmg)
   }
+  data.table::set(dual, j = "decoded", value = decoded)
   data.table::setattr(primal, "dim_names", attr(col_index, "dim_names"))
   data.table::setattr(primal, "codes", attr(col_index, "codes"))
   if (!is.null(sb) && substituted == "defer") data.table::setattr(primal, "subst", sb)
@@ -552,6 +564,59 @@ read_mps_solution <- function(sol, index_dir = NULL, col_index = NULL,
     primal = primal, dual = dual,
     col_index = col_index, row_index = row_index
   )
+}
+
+#' Duals of the rows written as bounds on a column
+#'
+#' A single-entry row `k * x (sense) rhs` is written as a bound on `x`, so the
+#' solver returns no dual for it: what the bound is worth is left on the
+#' column as its reduced cost. Where the row's bound is the active one, the
+#' row's dual is that reduced cost divided by the row's entry, and the column's
+#' reduced cost, which belonged to the row, is cleared. A row whose bound is
+#' not active has a zero dual. Of several rows binding one column on one side
+#' the first takes the dual. A column that was itself eliminated is followed
+#' to the column it was written in terms of.
+#'
+#' @param ri The row index; `b` the rows written as bounds.
+#' @param ci The column index; `elim` its eliminated-column table.
+#' @param x,rc Column values and reduced costs, in index order.
+#' @param maximise Is the objective maximised?
+#' @return `dual`, one per row of `b` (`NA` where the column has no reduced
+#'   cost), and `cleared`, the columns whose reduced cost went to a row.
+#' @keywords internal
+#' @noRd
+.bound_row_duals <- function(ri, b, ci, elim, x, rc, maximise = FALSE) {
+  col <- as.integer(ri$bcol[b])
+  k <- as.numeric(ri$bcoef[b])
+  if (!is.null(elim) && nrow(elim)) {
+    ref <- rep(NA_integer_, nrow(ci))
+    cf <- rep(NA_real_, nrow(ci))
+    gone <- rep(FALSE, nrow(ci))
+    ref[elim$col] <- as.integer(elim$ref)
+    cf[elim$col] <- as.numeric(elim$coef)
+    gone[elim$col] <- TRUE
+    for (pass in seq_len(64L)) {
+      e <- which(!is.na(col) & gone[col])
+      if (!length(e)) break
+      k[e] <- k[e] * cf[col[e]]
+      col[e] <- ref[col[e]]
+    }
+  }
+  rhs <- as.numeric(ri$rhs[b])
+  sense <- as.character(ri$sense[b])
+  xv <- x[col]
+  d <- rc[col]
+  ok <- !is.na(col) & !is.na(xv) & !is.na(d) & !is.na(k) & k != 0
+  active <- abs(k * xv - rhs) <= 1e-6 * (1 + abs(rhs))
+  upper <- (sense == "<=" & k > 0) | (sense == ">=" & k < 0)
+  sgn <- if (isTRUE(maximise)) -d else d
+  side <- sense == "==" | (upper & sgn < 0) | (!upper & sgn > 0)
+  take <- ok & active & side & d != 0
+  take[take] <- !duplicated(col[take])
+  out <- rep(NA_real_, length(b))
+  out[ok] <- 0
+  out[take] <- d[take] / k[take]
+  list(dual = out, cleared = col[take])
 }
 
 #' Place values into index order by their parsed position
@@ -970,8 +1035,9 @@ write_energyrt_output <- function(solution, dir,
 #' Write constraint duals and reduced costs, one table per symbol
 #'
 #' `constraints/<eq>` holds the constraint's index columns, `value` (the row
-#' activity) and `dual`; `variables/<v>` holds the index columns and
-#' `dual` (the reduced cost). Only rows with a non-zero dual are
+#' activity), `dual` and `decoded` (was the dual filled in from a column's
+#' reduced cost, the row having been written as a bound); `variables/<v>`
+#' holds the index columns and `dual` (the reduced cost). Only rows with a non-zero dual are
 #' written. A row or column the solver did not see (eliminated, written as a
 #' bound, substituted) has no dual and is counted in `dual_list.csv`.
 #' @keywords internal
@@ -993,6 +1059,7 @@ write_energyrt_output <- function(solution, dir,
   # one symbol's rows with a dual, under their index names
   frame <- function(tbl, rows, dn, mcol, with_value) {
     m <- tbl[[mcol]][rows]
+    dec <- if ("decoded" %in% names(tbl)) tbl[["decoded"]] else NULL
     keep <- which(!is.na(m) & m != 0)
     n_idx <- sum(grepl("^i[0-9]+$", names(tbl)))
     out <- list()
@@ -1017,17 +1084,21 @@ write_energyrt_output <- function(solution, dir,
       }
       if (with_value) out$value <- as.numeric(tbl[["value"]][r])
       out$dual <- as.numeric(m[keep])
+      # FALSE: the solver's own dual of the row; TRUE: filled in from the
+      # reduced cost of the column the row was written as a bound of
+      if (with_value) out$decoded <- if (is.null(dec)) FALSE else dec[r]
     }
     list(
       data = if (length(out)) as.data.frame(out, stringsAsFactors = FALSE),
-      rows = length(rows), written = length(keep), missing = sum(is.na(m))
+      rows = length(rows), written = length(keep), missing = sum(is.na(m)),
+      decoded = if (with_value && !is.null(dec)) sum(dec[rows[keep]]) else 0L
     )
   }
   listing <- list()
   note <- function(kind, nm, f) {
     listing[[length(listing) + 1L]] <<- data.frame(
       kind = kind, name = nm, rows = f$rows, written = f$written,
-      missing = f$missing, stringsAsFactors = FALSE
+      missing = f$missing, decoded = f$decoded, stringsAsFactors = FALSE
     )
   }
 
@@ -1060,7 +1131,7 @@ write_energyrt_output <- function(solution, dir,
   } else {
     data.frame(
       kind = character(), name = character(), rows = integer(),
-      written = integer(), missing = integer()
+      written = integer(), missing = integer(), decoded = integer()
     )
   }
   utils::write.csv(lst, file.path(dir, "dual_list.csv"), row.names = FALSE)

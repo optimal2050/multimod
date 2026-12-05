@@ -234,3 +234,39 @@ test_that("a cuOpt solution picks up its .dual and .rc files", {
   writeLines(c("# Status: Optimal", "c0 0", "c7 4"), file.path(d, "model.rc"))
   expect_error(read_cuopt_solution(sol), "do not list the columns")
 })
+
+# -----------------------------------------------------------------------------
+# Rows written as bounds: the dual is the reduced cost left on the column
+# -----------------------------------------------------------------------------
+
+test_that("a row written as a bound takes its dual from the column", {
+  ci <- data.frame(j = 1:4)
+  # rows: 2 * x1 <= 60 (active at x1 = 30), x2 <= 50 (slack), x3 >= 0 (active),
+  # x4 <= 10 through an eliminated column (x4 = 0.5 * x1 is not used here),
+  # and a second upper bound on x1 that is also active
+  ri <- data.frame(
+    bcol = c(1L, 2L, 3L, 1L), bcoef = c(2, 1, 1, 1),
+    rhs = c(60, 50, 0, 30), sense = c("<=", "<=", ">=", "<=")
+  )
+  x <- c(30, 20, 0, NA)
+  rc <- c(-4, 0, 5, NA)
+  r <- multimod:::.bound_row_duals(ri, 1:4, ci, NULL, x, rc)
+  expect_equal(r$dual, c(-2, 0, 5, 0))
+  expect_setequal(r$cleared, c(1L, 3L))
+
+  # the wrong side keeps the reduced cost on the column
+  r <- multimod:::.bound_row_duals(ri[1, ], 1L, ci, NULL, x, c(4, 0, 0, NA))
+  expect_equal(r$dual, 0)
+  expect_length(r$cleared, 0)
+
+  # an eliminated column is followed to the one it was written in terms of
+  elim <- data.frame(col = 4L, ref = 1L, coef = 0.5, pass = 1L)
+  ri2 <- data.frame(bcol = 4L, bcoef = 1, rhs = 15, sense = "<=")
+  r <- multimod:::.bound_row_duals(ri2, 1L, ci, elim, x, rc)
+  expect_equal(r$dual, -8)
+  expect_identical(r$cleared, 1L)
+
+  # a column with no reduced cost gives none
+  elim0 <- data.frame(col = 4L, ref = NA_integer_, coef = NA_real_, pass = 1L)
+  expect_true(is.na(multimod:::.bound_row_duals(ri2, 1L, ci, elim0, x, rc)$dual))
+})
