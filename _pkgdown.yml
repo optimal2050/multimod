@@ -208,6 +208,7 @@ reference:
   - write_mps
   - objective_chain
   - lp_bounds
+  - lp_cells
   - read_mps_solution
   - read_highs_solution
   - read_cuopt_solution
