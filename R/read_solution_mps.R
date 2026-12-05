@@ -885,11 +885,11 @@ write_solution <- function(solution, dir,
 #'   `"parquet"`.
 #' @param variables Optional character vector limiting which variables to write.
 #' @param duals `NULL` or `FALSE` (default) writes none. `TRUE` writes, under
-#'   `duals/` in `dir`, the marginal of every constraint and the reduced cost
+#'   `duals/` in `dir`, the dual of every constraint and the reduced cost
 #'   of every variable the solution carries; a character vector names the
 #'   constraints, and reduced costs are written with them. Rows with a zero or
-#'   missing marginal are left out; `dual_list.csv` lists what was written and
-#'   how many rows of each symbol had no marginal.
+#'   missing dual are left out; `dual_list.csv` lists what was written and
+#'   how many rows of each symbol had none.
 #' @param constraint_dims Optional named list, by constraint, of its index
 #'   column names in index order, used where the row index carries none.
 #'
@@ -926,13 +926,13 @@ write_energyrt_output <- function(solution, dir,
   invisible(c(vl, as.character(written), meta))
 }
 
-#' Write constraint marginals and reduced costs, one table per symbol
+#' Write constraint duals and reduced costs, one table per symbol
 #'
 #' `constraints/<eq>` holds the constraint's index columns, `value` (the row
-#' activity) and `marginal`; `variables/<v>` holds the index columns and
-#' `marginal` (the reduced cost). Only rows with a non-zero marginal are
+#' activity) and `dual`; `variables/<v>` holds the index columns and
+#' `dual` (the reduced cost). Only rows with a non-zero dual are
 #' written. A row or column the solver did not see (eliminated, written as a
-#' bound, substituted) has no marginal and is counted in `dual_list.csv`.
+#' bound, substituted) has no dual and is counted in `dual_list.csv`.
 #' @keywords internal
 #' @noRd
 .write_duals <- function(solution, dir, format, constraints = NULL,
@@ -949,7 +949,7 @@ write_energyrt_output <- function(solution, dir,
       csv = utils::write.csv(df, file.path(d, paste0(nm, ".csv")), row.names = FALSE)
     )
   }
-  # one symbol's rows with a marginal, under their index names
+  # one symbol's rows with a dual, under their index names
   frame <- function(tbl, rows, dn, mcol, with_value) {
     m <- tbl[[mcol]][rows]
     keep <- which(!is.na(m) & m != 0)
@@ -975,7 +975,7 @@ write_energyrt_output <- function(solution, dir,
         out[[nm]] <- x
       }
       if (with_value) out$value <- as.numeric(tbl[["value"]][r])
-      out$marginal <- as.numeric(m[keep])
+      out$dual <- as.numeric(m[keep])
     }
     list(
       data = if (length(out)) as.data.frame(out, stringsAsFactors = FALSE),

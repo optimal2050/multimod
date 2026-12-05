@@ -24,11 +24,11 @@ write_energyrt_output(
 \item{variables}{Optional character vector limiting which variables to write.}
 
 \item{duals}{\code{NULL} or \code{FALSE} (default) writes none. \code{TRUE} writes, under
-\verb{duals/} in \code{dir}, the marginal of every constraint and the reduced cost
+\verb{duals/} in \code{dir}, the dual of every constraint and the reduced cost
 of every variable the solution carries; a character vector names the
 constraints, and reduced costs are written with them. Rows with a zero or
-missing marginal are left out; \code{dual_list.csv} lists what was written and
-how many rows of each symbol had no marginal.}
+missing dual are left out; \code{dual_list.csv} lists what was written and
+how many rows of each symbol had none.}
 
 \item{constraint_dims}{Optional named list, by constraint, of its index
 column names in index order, used where the row index carries none.}
