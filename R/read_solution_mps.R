@@ -181,7 +181,10 @@ read_highs_solution <- function(file, require_optimal = TRUE) {
 #' ```
 #'
 #' There is **no row section**: cuOpt's `--solution-file` writes primal values
-#' only, so nothing on this path yields duals or marginals.
+#' only. The Python interface of [solve_mps()] writes the duals and the reduced
+#' costs beside it, in the same layout: `<name>.dual`, one value per row, and
+#' `<name>.rc`, one per column. They are read when present and when their
+#' status line is the solution's.
 #'
 #' @param file Path to the solution file; `.gz` is read transparently.
 #' @param require_optimal Logical; error unless the status is optimal. A capped
@@ -189,8 +192,9 @@ read_highs_solution <- function(file, require_optimal = TRUE) {
 #'   presenting that as the optimum is the failure this guards.
 #'
 #' @return The same shape as [read_highs_solution()]: `status`, `objective`,
-#'   `columns` (`name`, `primal`, `dual` = `NA`), and `rows` = `NULL` to mark
-#'   the absence of dual information.
+#'   `columns` (`name`, `primal`, `dual`: the reduced costs, or `NA`), and
+#'   `rows` (`name`, `primal` = `NA`, as cuOpt returns no row activity, and
+#'   `dual`), or `NULL` where there is no `.dual` file.
 #' @export
 read_cuopt_solution <- function(file, require_optimal = TRUE) {
   if (!file.exists(file)) stop("Solution file not found: ", file)
@@ -251,14 +255,51 @@ read_cuopt_solution <- function(file, require_optimal = TRUE) {
     )
   }
 
+  base <- sub("[.]sol([.]gz)?$", "", file, ignore.case = TRUE)
+  rc <- .read_cuopt_side(paste0(base, ".rc"), status)
+  cd <- rep(NA_real_, length(nm))
+  if (!is.null(rc)) {
+    if (!identical(rc$name, nm)) {
+      stop(
+        "cuOpt reduced costs in '", basename(paste0(base, ".rc")),
+        "' do not list the columns of the solution."
+      )
+    }
+    cd <- rc$value
+  }
+  du <- .read_cuopt_side(paste0(base, ".dual"), status)
   list(
     status = status, objective = obj,
-    columns = data.table::data.table(
-      name = nm, primal = vl,
-      dual = NA_real_
-    ),
-    rows = NULL
+    columns = data.table::data.table(name = nm, primal = vl, dual = cd),
+    rows = if (!is.null(du)) {
+      data.table::data.table(name = du$name, primal = NA_real_, dual = du$value)
+    }
   )
+}
+
+#' One value per name from a file beside a cuOpt solution
+#'
+#' NULL when the file is absent or was written for another solve (its status
+#' line differs from the solution's).
+#' @keywords internal
+#' @noRd
+.read_cuopt_side <- function(file, status) {
+  if (!file.exists(file)) {
+    return(NULL)
+  }
+  top <- readLines(file, n = 5L, warn = FALSE)
+  hdr <- grep("^#", top, value = TRUE)
+  if (!identical(.cuopt_header(hdr, "Status"), status)) {
+    return(NULL)
+  }
+  body <- data.table::fread(file,
+    skip = length(hdr), header = FALSE, sep = " ",
+    colClasses = list(character = 1L, numeric = 2L), showProgress = FALSE
+  )
+  if (!nrow(body) || ncol(body) != 2L || anyNA(body[[2]])) {
+    stop("cuOpt file is malformed: ", file)
+  }
+  list(name = body[[1]], value = body[[2]])
 }
 
 #' Decompress a gzip file to another file, in blocks

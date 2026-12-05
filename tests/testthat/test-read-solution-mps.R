@@ -201,3 +201,36 @@ test_that("a truncated optimal file is still an error", {
   expect_error(read_highs_solution(p, require_optimal = TRUE),
                "no primal column values")
 })
+
+# -----------------------------------------------------------------------------
+# cuOpt: duals and reduced costs beside the solution
+# -----------------------------------------------------------------------------
+
+test_that("a cuOpt solution picks up its .dual and .rc files", {
+  d <- tempfile("cuopt-")
+  dir.create(d)
+  sol <- file.path(d, "model.sol")
+  writeLines(c("# Status: Optimal", "# Objective value: 3", "c0 1", "c1 0"), sol)
+
+  s <- read_cuopt_solution(sol)
+  expect_null(s$rows)
+  expect_true(all(is.na(s$columns$dual)))
+
+  writeLines(c("# Status: Optimal", "r0 -5", "r1 0", "r2 2.5"),
+             file.path(d, "model.dual"))
+  writeLines(c("# Status: Optimal", "c0 0", "c1 4"), file.path(d, "model.rc"))
+  s <- read_cuopt_solution(sol)
+  expect_identical(s$rows$name, c("r0", "r1", "r2"))
+  expect_equal(s$rows$dual, c(-5, 0, 2.5))
+  expect_true(all(is.na(s$rows$primal)))
+  expect_equal(s$columns$dual, c(0, 4))
+
+  # files of another solve are not read with this solution
+  writeLines(c("# Status: TimeLimit", "r0 1", "r1 1", "r2 1"),
+             file.path(d, "model.dual"))
+  expect_null(read_cuopt_solution(sol)$rows)
+
+  # reduced costs must list the solution's columns
+  writeLines(c("# Status: Optimal", "c0 0", "c7 4"), file.path(d, "model.rc"))
+  expect_error(read_cuopt_solution(sol), "do not list the columns")
+})

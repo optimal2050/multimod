@@ -387,6 +387,7 @@ solve_mps <- function(file, sol_file = NULL, control = list(),
 .solve_mps_cuopt_local <- function(file, sol_file, control, require_optimal,
                                    verbose, wsl) {
   if (file.exists(sol_file)) file.remove(sol_file)
+  unlink(paste0(sub("[.]sol$", "", sol_file), c(".dual", ".rc")))
   t0 <- Sys.time()
   py <- identical(control$api, "python")
   warm <- !is.null(control$warm_start) || isTRUE(control$save_warm_start)
@@ -483,6 +484,12 @@ solve_mps <- function(file, sol_file = NULL, control = list(),
         system2("wsl", c(user, "cp", f, .wsl_path(to)))
       }
     }
+    # the duals and the reduced costs the Python interface wrote beside it
+    side <- sub("[.]sol$", "", sol_file)
+    for (ext in c(".dual", ".rc")) {
+      f <- paste0(wsl_dir, "/solution", ext)
+      if (in_wsl(f)) system2("wsl", c(user, "cp", f, .wsl_path(paste0(side, ext))))
+    }
   }
   if (!file.exists(sol_file)) {
     stop(
@@ -509,7 +516,8 @@ solve_mps <- function(file, sol_file = NULL, control = list(),
 # parameters (a JSON object of cuOpt parameter names), optionally a PDLP
 # warm start, and writes the solution in `cuopt_cli`'s format (`# Status:`,
 # `# Objective value:`, then one `name value` line per column) whatever the
-# status, plus the warm-start data when asked.
+# status, plus the warm-start data when asked. The duals and the reduced costs
+# go beside it in the same layout (`.dual` by row, `.rc` by column).
 .cuopt_py_source <- function() {
   c(
     "import sys, json, pickle",
@@ -536,6 +544,23 @@ solve_mps <- function(file, sol_file = NULL, control = list(),
     "    fh.write('# Status: %s\\n' % reason)",
     "    fh.write('# Objective value: %.17g\\n' % obj)",
     "    fh.writelines('%s %.17g\\n' % (n, v) for n, v in zip(names, x))",
+    # the duals, one per row, and the reduced costs, one per column, beside
+    # the solution: model.sol -> model.dual, model.rc
+    "side = sol_out[:-4] if sol_out.endswith('.sol') else sol_out",
+    "try:",
+    "    y = sol.get_dual_solution()",
+    "    with open(side + '.dual', 'w') as fh:",
+    "        fh.write('# Status: %s\\n' % reason)",
+    "        fh.writelines('%s %.17g\\n' % (n, v) for n, v in zip(dm.get_row_names(), y))",
+    "except Exception as e:",
+    "    print('DUALS_NOT_SAVED: %s' % e)",
+    "try:",
+    "    rc = sol.get_reduced_cost()",
+    "    with open(side + '.rc', 'w') as fh:",
+    "        fh.write('# Status: %s\\n' % reason)",
+    "        fh.writelines('%s %.17g\\n' % (n, v) for n, v in zip(names, rc))",
+    "except Exception as e:",
+    "    print('REDUCED_COSTS_NOT_SAVED: %s' % e)",
     "if warm_out:",
     "    try:",
     "        with open(warm_out, 'wb') as fh:",

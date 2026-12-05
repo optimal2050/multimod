@@ -15,8 +15,9 @@ presenting that as the optimum is the failure this guards.}
 }
 \value{
 The same shape as \code{\link[=read_highs_solution]{read_highs_solution()}}: \code{status}, \code{objective},
-\code{columns} (\code{name}, \code{primal}, \code{dual} = \code{NA}), and \code{rows} = \code{NULL} to mark
-the absence of dual information.
+\code{columns} (\code{name}, \code{primal}, \code{dual}: the reduced costs, or \code{NA}), and
+\code{rows} (\code{name}, \code{primal} = \code{NA}, as cuOpt returns no row activity, and
+\code{dual}), or \code{NULL} where there is no \code{.dual} file.
 }
 \description{
 cuOpt writes a different shape from HiGHS: two comment lines carrying the
@@ -30,5 +31,8 @@ c1 1.5
 }\if{html}{\out{</div>}}
 
 There is \strong{no row section}: cuOpt's \code{--solution-file} writes primal values
-only, so nothing on this path yields duals or marginals.
+only. The Python interface of \code{\link[=solve_mps]{solve_mps()}} writes the duals and the reduced
+costs beside it, in the same layout: \verb{<name>.dual}, one value per row, and
+\verb{<name>.rc}, one per column. They are read when present and when their
+status line is the solution's.
 }
