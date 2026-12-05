@@ -884,14 +884,29 @@ write_solution <- function(solution, dir,
 #' @param format `"arrow"` (Arrow IPC, lz4 - what energyRt writes), `"csv"` or
 #'   `"parquet"`.
 #' @param variables Optional character vector limiting which variables to write.
+#' @param duals `NULL` or `FALSE` (default) writes none. `TRUE` writes, under
+#'   `duals/` in `dir`, the marginal of every constraint and the reduced cost
+#'   of every variable the solution carries; a character vector names the
+#'   constraints, and reduced costs are written with them. Rows with a zero or
+#'   missing marginal are left out; `dual_list.csv` lists what was written and
+#'   how many rows of each symbol had no marginal.
+#' @param constraint_dims Optional named list, by constraint, of its index
+#'   column names in index order, used where the row index carries none.
 #'
 #' @return Invisibly, the paths written.
 #' @seealso [write_solution()]
 #' @export
 write_energyrt_output <- function(solution, dir,
                                   format = c("arrow", "csv", "parquet"),
-                                  variables = NULL) {
+                                  variables = NULL, duals = NULL,
+                                  constraint_dims = NULL) {
   format <- match.arg(format)
+  if (!is.null(duals) && !isFALSE(duals)) {
+    .write_duals(solution, file.path(dir, "duals"), format,
+      constraints = if (isTRUE(duals)) NULL else as.character(duals),
+      constraint_dims = constraint_dims
+    )
+  }
   # the per-variable tables are multimod's own layout; everything below is the
   # extra scaffolding energyRt::read_solution() additionally requires
   written <- write_solution(solution, dir,
@@ -909,6 +924,106 @@ write_energyrt_output <- function(solution, dir,
     .write_solution_log(solution, dir)
   )
   invisible(c(vl, as.character(written), meta))
+}
+
+#' Write constraint marginals and reduced costs, one table per symbol
+#'
+#' `constraints/<eq>` holds the constraint's index columns, `value` (the row
+#' activity) and `marginal`; `variables/<v>` holds the index columns and
+#' `marginal` (the reduced cost). Only rows with a non-zero marginal are
+#' written. A row or column the solver did not see (eliminated, written as a
+#' bound, substituted) has no marginal and is counted in `dual_list.csv`.
+#' @keywords internal
+#' @noRd
+.write_duals <- function(solution, dir, format, constraints = NULL,
+                         constraint_dims = NULL) {
+  if (format != "csv") .need_pkg("arrow", paste0("format = \"", format, "\""))
+  put <- function(df, sub, nm) {
+    d <- file.path(dir, sub)
+    dir.create(d, recursive = TRUE, showWarnings = FALSE)
+    switch(format,
+      arrow = arrow::write_ipc_file(df, file.path(d, paste0(nm, ".arrow")),
+        compression = .arrow_codec("lz4", fallback = NULL)
+      ),
+      parquet = arrow::write_parquet(df, file.path(d, paste0(nm, ".parquet"))),
+      csv = utils::write.csv(df, file.path(d, paste0(nm, ".csv")), row.names = FALSE)
+    )
+  }
+  # one symbol's rows with a marginal, under their index names
+  frame <- function(tbl, rows, dn, mcol, with_value) {
+    m <- tbl[[mcol]][rows]
+    keep <- which(!is.na(m) & m != 0)
+    n_idx <- sum(grepl("^i[0-9]+$", names(tbl)))
+    out <- list()
+    if (length(keep)) {
+      r <- rows[keep]
+      lv <- attr(tbl, "codes")
+      k <- 0L
+      for (cl in paste0("i", seq_len(n_idx))) {
+        x <- tbl[[cl]][r]
+        if (all(is.na(x))) next
+        k <- k + 1L
+        if (is.factor(x)) {
+          x <- as.character(x)
+        } else if (!is.null(lv) && is.integer(x)) {
+          x <- lv[x]
+        }
+        nm <- if (k <= length(dn)) dn[k] else cl
+        if (nm %in% c("year", "yearp", "yeare", "yearn", "year2")) {
+          x <- suppressWarnings(as.integer(x))
+        }
+        out[[nm]] <- x
+      }
+      if (with_value) out$value <- as.numeric(tbl[["value"]][r])
+      out$marginal <- as.numeric(m[keep])
+    }
+    list(
+      data = if (length(out)) as.data.frame(out, stringsAsFactors = FALSE),
+      rows = length(rows), written = length(keep), missing = sum(is.na(m))
+    )
+  }
+  listing <- list()
+  note <- function(kind, nm, f) {
+    listing[[length(listing) + 1L]] <<- data.frame(
+      kind = kind, name = nm, rows = f$rows, written = f$written,
+      missing = f$missing, stringsAsFactors = FALSE
+    )
+  }
+
+  dual <- solution$dual
+  if (!is.null(dual) && nrow(dual)) {
+    rdn <- attr(solution$row_index, "dim_names")
+    rows_of <- .symbol_rows(dual[["symbol"]])
+    syms <- names(rows_of)
+    if (!is.null(constraints)) syms <- intersect(syms, constraints)
+    for (nm in syms) {
+      dn <- constraint_dims[[nm]] %||% rdn[[nm]]
+      f <- frame(dual, rows_of[[nm]], dn, "marginal", with_value = TRUE)
+      if (!is.null(f$data)) put(f$data, "constraints", nm)
+      note("constraint", nm, f)
+    }
+  }
+  primal <- solution$primal
+  if (!is.null(primal) && nrow(primal) && "reduced_cost" %in% names(primal)) {
+    cdn <- attr(primal, "dim_names") %||% attr(solution$col_index, "dim_names")
+    rows_of <- .symbol_rows(primal[["symbol"]])
+    for (nm in names(rows_of)) {
+      f <- frame(primal, rows_of[[nm]], cdn[[nm]], "reduced_cost", with_value = FALSE)
+      if (!is.null(f$data)) put(f$data, "variables", nm)
+      note("variable", nm, f)
+    }
+  }
+  dir.create(dir, recursive = TRUE, showWarnings = FALSE)
+  lst <- if (length(listing)) {
+    do.call(rbind, listing)
+  } else {
+    data.frame(
+      kind = character(), name = character(), rows = integer(),
+      written = integer(), missing = integer()
+    )
+  }
+  utils::write.csv(lst, file.path(dir, "dual_list.csv"), row.names = FALSE)
+  invisible(lst)
 }
 
 #' Set membership, in the long form energyRt's reader expects
