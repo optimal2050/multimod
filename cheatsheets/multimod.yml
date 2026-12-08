@@ -376,7 +376,7 @@ panels:
             where = "wsl", control = list(
               method = 1, time_limit = 3600))
         eval: false
-        note: 'cuOpt on a local GPU, PDLP; `cuopt_watchdog()` stops a run that diverges or stalls. `read_solver_solution()`: a raw solver file.'
+        note: 'cuOpt on a local GPU, PDLP. `read_solver_solution()`: a raw solver file.'
 
   - title: Large models
     items:

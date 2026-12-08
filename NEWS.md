@@ -1,7 +1,8 @@
 # multimod (development version)
 
-* The cuOpt watchdog's error says what the stop means: a runaway objective
-  points to an infeasible or unbounded problem, a stall to slow convergence.
+* `cuopt_watchdog()` and the watchdog it configured are removed: a cuOpt solve
+  runs until the solver's own `time_limit`. The solver's output is kept when
+  `control$log_file` names a file.
 
 * `write_mps()` gains `singletons`: with `stream = TRUE` and `presolve = TRUE`
   a row left with one entry is written as a bound on its column, and a column
@@ -92,8 +93,7 @@ of June 2025, which read GAMS and rendered models to LaTeX and back to GAMS.
   point and returns the implied interval of every variable.
 * `check_matrix_numbers()` reports the coefficient range of an assembled LP.
 * `solve_mps()` solves an MPS file with HiGHS in this process, HiGHS through
-  Julia, or cuOpt on this machine or inside WSL. cuOpt runs under a watchdog
-  that stops a diverging or stalled solve (`cuopt_watchdog()`), and can use
+  Julia, or cuOpt on this machine or inside WSL. cuOpt can use
   its Python interface, which writes the solution at any status and saves
   and continues from PDLP's warm-start data.
 * `read_mps_solution()`, `read_highs_solution()`, `read_cuopt_solution()`

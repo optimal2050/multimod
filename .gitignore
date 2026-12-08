@@ -42,3 +42,4 @@ src/core/**/*.o
 src/*.dll
 src/*.so
 src/*.dylib
+depreciated/

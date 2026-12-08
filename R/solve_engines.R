@@ -43,8 +43,8 @@
 #' `MULTIMOD_CUOPT_PYTHON`, else `python3` beside `cuopt_cli`.
 #'
 #' Scripts and parameter files a solver needs go to temporary files and are
-#' removed afterwards; the cuOpt log goes to `control$log_file`, else to a
-#' temporary file. Only the solution (and, when asked, the warm-start data)
+#' removed afterwards; the cuOpt log is kept when `control$log_file` names a
+#' file (this needs the 'processx' package). Only the solution (and, when asked, the warm-start data)
 #' is written beside `sol_file`.
 #'
 #' @param file Path to the MPS file. HiGHS in this process reads it
@@ -395,11 +395,13 @@ solve_mps <- function(file, sol_file = NULL, control = list(),
   if (!is.null(control$warm_start) && !file.exists(control$warm_start)) {
     stop("control$warm_start: no file ", control$warm_start)
   }
-  # the watchdog (cuopt_watchdog()) reads the solver's log: `control$log_file`,
-  # else a temporary file
-  wd <- .cuopt_watchdog_resolve(control)
+  # the solver's output is kept when `control$log_file` names a file
+  log_file <- control$log_file
+  if (!is.null(log_file) && !requireNamespace("processx", quietly = TRUE)) {
+    message("cuOpt: control$log_file needs the 'processx' package; no log is kept.")
+    log_file <- NULL
+  }
   out_dir <- dirname(normalizePath(sol_file, mustWork = FALSE))
-  log_file <- control$log_file %||% tempfile("cuopt_", fileext = ".log")
   warm_file <- file.path(out_dir, "warm_start.pkl")
   # the Python interface: the script and its parameters in temporary files;
   # it writes the solution whatever the status
@@ -420,8 +422,8 @@ solve_mps <- function(file, sol_file = NULL, control = list(),
     args <- solver_args(sol_file, if (isTRUE(control$save_warm_start)) warm_file else "-")$args
     if (verbose) cat("cuOpt:", exe, paste(args, collapse = " "), "\n")
     run <- function(a) {
-      if (!is.null(wd)) {
-        return(.cuopt_run_watched(exe, a, log_file, wd, verbose))
+      if (!is.null(log_file)) {
+        return(.cuopt_run_logged(exe, a, log_file, verbose))
       }
       system2(exe, shQuote(a),
         stdout = if (verbose) "" else FALSE,
@@ -448,27 +450,13 @@ solve_mps <- function(file, sol_file = NULL, control = list(),
     wsl_warm <- if (isTRUE(control$save_warm_start)) paste0(wsl_dir, "/warm_start.pkl") else "-"
     args <- c(user, exe, solver_args(wsl_sol, wsl_warm)$args)
     if (verbose) cat("cuOpt (WSL):", paste(args, collapse = " "), "\n")
-    # under the watchdog the solver is started through bash, which writes its
-    # process id first: stopping wsl.exe alone may leave the solver running
-    pid_file <- paste0(wsl_dir, "/solver.pid")
     run <- function(a) {
-      if (is.null(wd)) {
-        return(system2("wsl", a,
-          stdout = if (verbose) "" else FALSE,
-          stderr = if (verbose) "" else FALSE
-        ))
+      if (!is.null(log_file)) {
+        return(.cuopt_run_logged("wsl", a, log_file, verbose))
       }
-      cmd <- c(user, "bash", "-c", sprintf('echo $$ > %s; exec "$0" "$@"', pid_file), a[-seq_along(user)])
-      .cuopt_run_watched("wsl", cmd, log_file, wd, verbose,
-        # cuopt_cli is a wrapper that starts the solver as its child: both go
-        kill = function() {
-          processx::run("wsl", c(
-            user, "bash", "-c",
-            sprintf("p=$(cat %s); pkill -P $p; kill $p", pid_file)
-          ),
-          error_on_status = FALSE
-          )
-        }
+      system2("wsl", a,
+        stdout = if (verbose) "" else FALSE,
+        stderr = if (verbose) "" else FALSE
       )
     }
     in_wsl <- function(f) suppressWarnings(system2("wsl", c(user, "test", "-s", f))) == 0
@@ -510,6 +498,32 @@ solve_mps <- function(file, sol_file = NULL, control = list(),
     status_message = h$status, objective = h$objective, sol_file = sol_file,
     run_time = as.numeric(difftime(Sys.time(), t0, units = "secs"))
   )
+}
+
+# One cuOpt call with its output kept in `log_file`, echoed as it arrives when
+# verbose. The solve runs until the solver ends it; nothing here stops it.
+.cuopt_run_logged <- function(cmd, args, log_file, verbose, poll = 30) {
+  # the error stream goes to a file of its own and is appended at the end:
+  # sent to the same file through wsl.exe it starts again at the first byte
+  # and overwrites the head of the log
+  err <- tempfile("cuopt_", fileext = ".err")
+  on.exit({
+    e <- tryCatch(readLines(err, warn = FALSE), error = function(e) character())
+    if (length(e)) cat(e, file = log_file, sep = "\n", append = TRUE)
+    unlink(err)
+  }, add = TRUE)
+  p <- processx::process$new(cmd, args, stdout = log_file, stderr = err, cleanup_tree = TRUE)
+  seen <- 0L
+  repeat {
+    p$wait(timeout = poll * 1000)
+    if (verbose) {
+      lines <- tryCatch(readLines(log_file, warn = FALSE), error = function(e) character())
+      if (length(lines) > seen) cat(lines[(seen + 1L):length(lines)], sep = "\n")
+      seen <- length(lines)
+    }
+    if (!p$is_alive()) break
+  }
+  p$get_exit_status()
 }
 
 # cuOpt's Python interface as a script: reads the matrix, applies the

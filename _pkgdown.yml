@@ -204,7 +204,6 @@ reference:
   - mm_session
   - solve_highs
   - solve_mps
-  - cuopt_watchdog
   - write_mps
   - objective_chain
   - lp_bounds
