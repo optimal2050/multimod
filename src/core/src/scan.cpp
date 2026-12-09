@@ -1,6 +1,7 @@
 #include "multimod/scan.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <stdexcept>
 #include <utility>
 

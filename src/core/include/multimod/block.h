@@ -10,6 +10,7 @@
 // goes to the right-hand side. Entries are summed per (row, column) at the
 // end.
 #pragma once
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <memory>

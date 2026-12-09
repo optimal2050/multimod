@@ -1,5 +1,11 @@
 # multimod (development version)
 
+* The C++ sources include `<cstddef>` and the other standard headers they
+  use directly, so the package compiles with GCC 11 (Ubuntu 22.04), where
+  `size_t` was not declared
+  ([#2](https://github.com/optimal2050/multimod/issues/2), reported by
+  @eddelbuettel).
+
 * `cuopt_watchdog()` and the watchdog it configured are removed: a cuOpt solve
   runs until the solver's own `time_limit`. The solver's output is kept when
   `control$log_file` names a file.

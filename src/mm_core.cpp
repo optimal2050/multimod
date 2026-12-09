@@ -11,11 +11,13 @@
 #include <cpp11/list.hpp>
 #include <cpp11/strings.hpp>
 
+#include <cstddef>
 #include <cstring>
 #include <functional>
 #include <map>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "multimod/block.h"

@@ -3,6 +3,7 @@
 // end from one bucket at a time. Nothing of the matrix's size is held in
 // memory.
 #pragma once
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <string>
