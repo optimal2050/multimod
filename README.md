@@ -6,6 +6,10 @@
 
 <!-- badges: start -->
 
+[![CRAN
+status](https://www.r-pkg.org/badges/version/multimod)](https://CRAN.R-project.org/package=multimod)
+[![CRAN
+downloads](https://cranlogs.r-pkg.org/badges/grand-total/multimod)](https://cran.r-project.org/package=multimod)
 [![Lifecycle:
 experimental](https://img.shields.io/badge/lifecycle-experimental-orange.svg)](https://lifecycle.r-lib.org/articles/stages.html#experimental)
 [![License: Apache
@@ -117,6 +121,14 @@ to the earlier in-memory route. Performance depends on model structure
 and build options; detailed benchmarks will be reported separately.
 
 ## Installation
+
+The released version is on CRAN:
+
+``` r
+install.packages("multimod")
+```
+
+The development version is on GitHub:
 
 ``` r
 pak::pkg_install("optimal2050/multimod")

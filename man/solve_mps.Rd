@@ -71,8 +71,8 @@ in WSL the Python is \code{control$cuopt_python}, else the environment variable
 \code{MULTIMOD_CUOPT_PYTHON}, else \code{python3} beside \code{cuopt_cli}.
 
 Scripts and parameter files a solver needs go to temporary files and are
-removed afterwards; the cuOpt log goes to \code{control$log_file}, else to a
-temporary file. Only the solution (and, when asked, the warm-start data)
+removed afterwards; the cuOpt log is kept when \code{control$log_file} names a
+file (this needs the 'processx' package). Only the solution (and, when asked, the warm-start data)
 is written beside \code{sol_file}.
 }
 \examples{
