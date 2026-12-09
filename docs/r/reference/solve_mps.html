@@ -142,8 +142,8 @@ has the size of the problem PDLP solved. Locally and
 in WSL the Python is <code>control$cuopt_python</code>, else the environment variable
 <code>MULTIMOD_CUOPT_PYTHON</code>, else <code>python3</code> beside <code>cuopt_cli</code>.</p>
 <p>Scripts and parameter files a solver needs go to temporary files and are
-removed afterwards; the cuOpt log goes to <code>control$log_file</code>, else to a
-temporary file. Only the solution (and, when asked, the warm-start data)
+removed afterwards; the cuOpt log is kept when <code>control$log_file</code> names a
+file (this needs the 'processx' package). Only the solution (and, when asked, the warm-start data)
 is written beside <code>sol_file</code>.</p>
     </div>
 
@@ -161,7 +161,7 @@ is written beside <code>sol_file</code>.</p>
 <span class="r-in"><span><span class="op">}</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> WARNING: Column names are not present, or contain duplicates: using names with prefix "c", beginning with suffix 0</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> WARNING: Row    names are not present, or contain duplicates: using names with prefix "r", beginning with suffix 0</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> Writing the model to C:\Users\admin\AppData\Local\Temp\RtmpC0AdyR\mps-97a473092b71/toy.mps</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> Writing the model to C:\Users\admin\AppData\Local\Temp\RtmpYbIGfY\mps-dc888a67ba/toy.mps</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>        j symbol     i1     i2    lo    up    vtype     value reduced_cost</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>    &lt;int&gt; &lt;char&gt; &lt;char&gt; &lt;char&gt; &lt;num&gt; &lt;num&gt;   &lt;char&gt;     &lt;num&gt;        &lt;num&gt;</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 1:     1   vCap   coal  north     0   Inf positive    0.0000            0</span>

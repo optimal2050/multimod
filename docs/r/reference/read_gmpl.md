@@ -70,9 +70,9 @@ writeLines(c(
 ), dat)
 model <- read_gmpl(mod, dat)
 model
-#> Model: file97a4bf2361
-#> Description: GMPL model from file97a4bf2361.mod
-#> Source:  C:\Users\admin\AppData\Local\Temp\RtmpC0AdyR\file97a4bf2361.mod 
+#> Model: filedc88ae92d9d
+#> Description: GMPL model from filedc88ae92d9d.mod
+#> Source:  C:\Users\admin\AppData\Local\Temp\RtmpYbIGfY\filedc88ae92d9d.mod 
 #> Language:  gmpl 
 #> Sets:  1 
 #> Mappings:  0 

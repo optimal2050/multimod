@@ -84,6 +84,6 @@ if (requireNamespace("highs", quietly = TRUE)) {
 }
 #> WARNING: Column names are not present, or contain duplicates: using names with prefix "c", beginning with suffix 0
 #> WARNING: Row    names are not present, or contain duplicates: using names with prefix "r", beginning with suffix 0
-#> Writing the model to C:\Users\admin\AppData\Local\Temp\RtmpC0AdyR\mps-97a45c2e6c00/toy.mps
+#> Writing the model to C:\Users\admin\AppData\Local\Temp\RtmpYbIGfY\mps-dc8866446dd9/toy.mps
 #> [1] "objective" "status"    "primal"    "dual"      "col_index" "row_index"
 ```

@@ -83,7 +83,6 @@
 <url><loc>https://optimal2050.github.io/multimod/r/reference/compare_variables.html</loc></url>
 <url><loc>https://optimal2050.github.io/multimod/r/reference/convert_filter_with_haskey.html</loc></url>
 <url><loc>https://optimal2050.github.io/multimod/r/reference/create_fold_spec.html</loc></url>
-<url><loc>https://optimal2050.github.io/multimod/r/reference/cuopt_watchdog.html</loc></url>
 <url><loc>https://optimal2050.github.io/multimod/r/reference/default_index_aliases.html</loc></url>
 <url><loc>https://optimal2050.github.io/multimod/r/reference/depth.html</loc></url>
 <url><loc>https://optimal2050.github.io/multimod/r/reference/detect_arrow_format.html</loc></url>
@@ -100,6 +99,7 @@
 <url><loc>https://optimal2050.github.io/multimod/r/reference/dot-solve_gmpl_glpsol.html</loc></url>
 <url><loc>https://optimal2050.github.io/multimod/r/reference/dual_registered_symbols.html</loc></url>
 <url><loc>https://optimal2050.github.io/multimod/r/reference/ensure_parameter_defval.html</loc></url>
+<url><loc>https://optimal2050.github.io/multimod/r/reference/equation_latex.html</loc></url>
 <url><loc>https://optimal2050.github.io/multimod/r/reference/escape_latex_mathname.html</loc></url>
 <url><loc>https://optimal2050.github.io/multimod/r/reference/estimate_latex_length.html</loc></url>
 <url><loc>https://optimal2050.github.io/multimod/r/reference/evaluate_default_expr.html</loc></url>
@@ -147,6 +147,7 @@
 <url><loc>https://optimal2050.github.io/multimod/r/reference/get_network_data.html</loc></url>
 <url><loc>https://optimal2050.github.io/multimod/r/reference/get_op_precedence.html</loc></url>
 <url><loc>https://optimal2050.github.io/multimod/r/reference/get_trim_summary.html</loc></url>
+<url><loc>https://optimal2050.github.io/multimod/r/reference/gg_lp.html</loc></url>
 <url><loc>https://optimal2050.github.io/multimod/r/reference/gmpl_symbol_node.html</loc></url>
 <url><loc>https://optimal2050.github.io/multimod/r/reference/has_ast_formulas.html</loc></url>
 <url><loc>https://optimal2050.github.io/multimod/r/reference/has_index_aliases.html</loc></url>
@@ -174,6 +175,7 @@
 <url><loc>https://optimal2050.github.io/multimod/r/reference/load_parameter.html</loc></url>
 <url><loc>https://optimal2050.github.io/multimod/r/reference/log_solution_load.html</loc></url>
 <url><loc>https://optimal2050.github.io/multimod/r/reference/lp_bounds.html</loc></url>
+<url><loc>https://optimal2050.github.io/multimod/r/reference/lp_cells.html</loc></url>
 <url><loc>https://optimal2050.github.io/multimod/r/reference/lp_presolve.html</loc></url>
 <url><loc>https://optimal2050.github.io/multimod/r/reference/make_valid.html</loc></url>
 <url><loc>https://optimal2050.github.io/multimod/r/reference/mapping_rule.html</loc></url>

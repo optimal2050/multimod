@@ -25,8 +25,9 @@ read_cuopt_solution(file, require_optimal = TRUE)
 
 The same shape as
 [`read_highs_solution()`](https://optimal2050.github.io/multimod/r/reference/read_highs_solution.md):
-`status`, `objective`, `columns` (`name`, `primal`, `dual` = `NA`), and
-`rows` = `NULL` to mark the absence of dual information.
+`status`, `objective`, `columns` (`name`, `primal`, `dual`: the reduced
+costs, or `NA`), and `rows` (`name`, `primal` = `NA`, as cuOpt returns
+no row activity, and `dual`), or `NULL` where there is no `.dual` file.
 
 ## Details
 
@@ -36,4 +37,8 @@ The same shape as
     c1 1.5
 
 There is **no row section**: cuOpt's `--solution-file` writes primal
-values only, so nothing on this path yields duals or marginals.
+values only. The Python interface of
+[`solve_mps()`](https://optimal2050.github.io/multimod/r/reference/solve_mps.md)
+writes the duals and the reduced costs beside it, in the same layout:
+`<name>.dual`, one value per row, and `<name>.rc`, one per column. They
+are read when present and when their status line is the solution's.

@@ -96,9 +96,9 @@ problem PDLP solved. Locally and in WSL the Python is
 `MULTIMOD_CUOPT_PYTHON`, else `python3` beside `cuopt_cli`.
 
 Scripts and parameter files a solver needs go to temporary files and are
-removed afterwards; the cuOpt log goes to `control$log_file`, else to a
-temporary file. Only the solution (and, when asked, the warm-start data)
-is written beside `sol_file`.
+removed afterwards; the cuOpt log is kept when `control$log_file` names
+a file (this needs the 'processx' package). Only the solution (and, when
+asked, the warm-start data) is written beside `sol_file`.
 
 ## Examples
 
@@ -115,7 +115,7 @@ if (requireNamespace("highs", quietly = TRUE)) {
 }
 #> WARNING: Column names are not present, or contain duplicates: using names with prefix "c", beginning with suffix 0
 #> WARNING: Row    names are not present, or contain duplicates: using names with prefix "r", beginning with suffix 0
-#> Writing the model to C:\Users\admin\AppData\Local\Temp\RtmpC0AdyR\mps-97a473092b71/toy.mps
+#> Writing the model to C:\Users\admin\AppData\Local\Temp\RtmpYbIGfY\mps-dc888a67ba/toy.mps
 #>        j symbol     i1     i2    lo    up    vtype     value reduced_cost
 #>    <int> <char> <char> <char> <num> <num>   <char>     <num>        <num>
 #> 1:     1   vCap   coal  north     0   Inf positive    0.0000            0

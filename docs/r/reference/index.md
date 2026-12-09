@@ -235,6 +235,8 @@ Publication-ready rendering of equations and whole models.
   : Write LaTeX representation of an equation or model
 - [`format_latex_aligned()`](https://optimal2050.github.io/multimod/r/reference/format_latex_aligned.md)
   : Format a LaTeX equation across multiple lines using aligned
+- [`equation_latex()`](https://optimal2050.github.io/multimod/r/reference/equation_latex.md)
+  : The parts of a typeset equation
 - [`estimate_latex_length()`](https://optimal2050.github.io/multimod/r/reference/estimate_latex_length.md)
   : Estimate the length of a LaTeX string
 - [`latex_math_brakets()`](https://optimal2050.github.io/multimod/r/reference/latex_math_brakets.md)
@@ -304,9 +306,6 @@ Assemble the LP from the AST, write MPS, and solve in R.
 - [`solve_mps()`](https://optimal2050.github.io/multimod/r/reference/solve_mps.md)
   : Solve an MPS file and write a solution file
 
-- [`cuopt_watchdog()`](https://optimal2050.github.io/multimod/r/reference/cuopt_watchdog.md)
-  : cuOpt watchdog settings
-
 - [`write_mps()`](https://optimal2050.github.io/multimod/r/reference/write_mps.md)
   : Write a model to MPS, with the index tables needed to read results
   back
@@ -316,6 +315,9 @@ Assemble the LP from the AST, write MPS, and solve in R.
 
 - [`lp_bounds()`](https://optimal2050.github.io/multimod/r/reference/lp_bounds.md)
   : Implied bounds of every variable
+
+- [`lp_cells()`](https://optimal2050.github.io/multimod/r/reference/lp_cells.md)
+  : The non-zeros of an LP matrix, or of a part of it
 
 - [`read_mps_solution()`](https://optimal2050.github.io/multimod/r/reference/read_mps_solution.md)
   : Map a solved MPS back onto model symbols
@@ -491,6 +493,10 @@ Exported but untested; interfaces may change or be withdrawn.
   : Get network data for a multimod equation
 - [`as_visNetwork()`](https://optimal2050.github.io/multimod/r/reference/as_visNetwork.md)
   : Convert a multimod ast or equation to a visNetwork object
+- [`gg_lp()`](https://optimal2050.github.io/multimod/r/reference/gg_lp.md)
+  [`plot(`*`<mm_lp>`*`)`](https://optimal2050.github.io/multimod/r/reference/gg_lp.md)
+  [`autoplot(`*`<mm_lp>`*`)`](https://optimal2050.github.io/multimod/r/reference/gg_lp.md)
+  : Plot the LP matrix
 - [`evaluate_parameters()`](https://optimal2050.github.io/multimod/r/reference/evaluate_parameters.md)
   : Evaluate Parameter Formulas and Defaults
 - [`analyze_fold_opportunities()`](https://optimal2050.github.io/multimod/r/reference/analyze_fold_opportunities.md)

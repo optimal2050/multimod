@@ -151,14 +151,18 @@ Status: [x] implemented | [~] and { } developing | [ ] and {{ }} considering</co
 <div class="section level2">
 <h2 id="installation">Installation<a class="anchor" aria-label="anchor" href="#installation"></a>
 </h2>
+<p>The released version is on CRAN:</p>
 <div class="sourceCode" id="cb2"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/utils/install.packages.html" class="external-link">install.packages</a></span><span class="op">(</span><span class="st">"multimod"</span><span class="op">)</span></span></code></pre></div>
+<p>The development version is on GitHub:</p>
+<div class="sourceCode" id="cb3"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu">pak</span><span class="fu">::</span><span class="fu"><a href="https://pak.r-lib.org/reference/pkg_install.html" class="external-link">pkg_install</a></span><span class="op">(</span><span class="st">"optimal2050/multimod"</span><span class="op">)</span></span></code></pre></div>
 <p>The matrix route requires the ‘highs’ R package. Other routes require their corresponding toolchains: <code>glpsol</code> (the ‘glpsol’ R package ships it), Julia with JuMP, or Python with Pyomo; see the “Configuring solver paths” article.</p>
 </div>
 <div class="section level2">
 <h2 id="quickstart-one-model-several-representations">Quickstart: one model, several representations<a class="anchor" aria-label="anchor" href="#quickstart-one-model-several-representations"></a>
 </h2>
-<div class="sourceCode" id="cb3"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb4"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="kw"><a href="https://rdrr.io/r/base/library.html" class="external-link">library</a></span><span class="op">(</span><span class="va"><a href="https://optimal2050.github.io/multimod/r/">multimod</a></span><span class="op">)</span></span>
 <span></span>
 <span><span class="va">toy</span> <span class="op">&lt;-</span> <span class="va">example_models</span><span class="op">$</span><span class="va">toy</span>          <span class="co"># built in R, see "Writing a model in R"</span></span>
@@ -193,7 +197,7 @@ Status: [x] implemented | [~] and { } developing | [ ] and {{ }} considering</co
 <span><span class="co">#&gt;   sum(tech, vGen[tech,region]) =g=</span></span>
 <span><span class="co">#&gt;   pDemand[region];</span></span></code></pre></div>
 <p>An equation is written as text — MathProg by default, GAMS or JuMP by choice — and parsed into the same tree the constructors build:</p>
-<div class="sourceCode" id="cb4"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb5"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">cap_total</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/mm_equation.html">mm_equation</a></span><span class="op">(</span></span>
 <span>  <span class="va">toy</span>,</span>
 <span>  <span class="st">"eqCapTotal: sum{t in tech, r in region} vCap[t,r] &lt;= 2000"</span>,</span>
@@ -206,12 +210,12 @@ Status: [x] implemented | [~] and { } developing | [ ] and {{ }} considering</co
 <span><span class="co">#&gt;     sum(vCap[(t, r)] for t in tech, r in region) &lt;= 2000</span></span>
 <span><span class="co">#&gt; )</span></span></code></pre></div>
 <p>The same model solved in R:</p>
-<div class="sourceCode" id="cb5"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb6"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">r</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/solve_highs.html">solve_highs</a></span><span class="op">(</span><span class="va">toy</span>, attach <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span>
 <span><span class="va">r</span><span class="op">$</span><span class="va">objective</span></span>
 <span><span class="co">#&gt; [1] 198000</span></span></code></pre></div>
 <p>or written for another toolchain and solved there:</p>
-<div class="sourceCode" id="cb6"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb7"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">ws</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/tempfile.html" class="external-link">tempfile</a></span><span class="op">(</span><span class="st">"toy-"</span><span class="op">)</span>; <span class="fu"><a href="https://rdrr.io/r/base/files2.html" class="external-link">dir.create</a></span><span class="op">(</span><span class="va">ws</span><span class="op">)</span></span>
 <span><span class="fu"><a href="reference/write_gmpl.html">write_gmpl</a></span><span class="op">(</span><span class="va">toy</span>, model_dir <span class="op">=</span> <span class="va">ws</span><span class="op">)</span>;  <span class="fu"><a href="reference/solve_gmpl.html">solve_gmpl</a></span><span class="op">(</span><span class="va">toy</span>, <span class="va">ws</span><span class="op">)</span><span class="op">$</span><span class="va">objective</span>    <span class="co"># GLPK</span></span>
 <span><span class="fu"><a href="reference/write_jump.html">write_jump</a></span><span class="op">(</span><span class="va">toy</span>, model_dir <span class="op">=</span> <span class="va">ws</span><span class="op">)</span>;  <span class="fu"><a href="reference/solve_jump.html">solve_jump</a></span><span class="op">(</span><span class="va">toy</span>, <span class="va">ws</span><span class="op">)</span><span class="op">$</span><span class="va">objective</span>    <span class="co"># Julia</span></span>
@@ -300,6 +304,7 @@ Status: [x] implemented | [~] and { } developing | [ ] and {{ }} considering</co
   </main><aside class="col-md-3"><div class="links">
 <h2 data-toc-skip>Links</h2>
 <ul class="list-unstyled">
+<li><a href="https://cloud.r-project.org/package=multimod" class="external-link">View on CRAN</a></li>
 <li><a href="https://github.com/optimal2050/multimod/" class="external-link">Browse source code</a></li>
 <li><a href="https://github.com/optimal2050/multimod/issues" class="external-link">Report a bug</a></li>
 </ul>
@@ -331,7 +336,9 @@ Status: [x] implemented | [~] and { } developing | [ ] and {{ }} considering</co
 <div class="dev-status">
 <h2 data-toc-skip>Dev status</h2>
 <ul class="list-unstyled">
-<li><a href="https://lifecycle.r-lib.org/articles/stages.html#experimental" class="external-link"><img src="https://img.shields.io/badge/lifecycle-experimental-orange.svg" alt="Lifecycle: experimental"></a></li>
+<li><a href="https://CRAN.R-project.org/package=multimod" class="external-link"><img src="https://www.r-pkg.org/badges/version/multimod" alt="CRAN status"></a></li>
+<li><a href="https://cran.r-project.org/package=multimod" class="external-link"><img src="https://cranlogs.r-pkg.org/badges/grand-total/multimod" alt="CRAN downloads"></a></li>
+<li><a href="https://lifecycle.r-lib.org/articles/stages.html" class="external-link"><img src="https://img.shields.io/badge/lifecycle-maturing-blue.svg" alt="Lifecycle: maturing"></a></li>
 <li><a href="https://opensource.org/licenses/Apache-2.0" class="external-link"><img src="https://img.shields.io/badge/License-Apache_2.0-blue.svg" alt="License: Apache 2.0"></a></li>
 </ul>
 </div>

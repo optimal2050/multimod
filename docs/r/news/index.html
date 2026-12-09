@@ -57,10 +57,10 @@
 
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="development version" id="multimod-development-version">multimod (development version)<a class="anchor" aria-label="anchor" href="#multimod-development-version"></a></h2>
-<ul><li>
-<code>write_mps(stream = TRUE)</code> writes <code>&lt;base&gt;_symbols.csv</code>: the parameters and mappings read, and the rows and columns built.</li>
-<li>
-<code>write_mps(substitute = )</code> checks a sample of each definition against its equation after writing (<code>options(multimod.subst_check = )</code>), counts zero-defined tuples in <code>manifest.csv</code>, and keeps the row and column of a tuple whose definition does not imply the lower bound.</li>
+<ul><li><p><code>cuopt_watchdog()</code> and the watchdog it configured are removed: a cuOpt solve runs until the solver’s own <code>time_limit</code>. The solver’s output is kept when <code>control$log_file</code> names a file.</p></li>
+<li><p><code><a href="../reference/write_mps.html">write_mps()</a></code> gains <code>singletons</code>: with <code>stream = TRUE</code> and <code>presolve = TRUE</code> a row left with one entry is written as a bound on its column, and a column the bounds fix at zero is dropped. <code><a href="../reference/read_mps_solution.html">read_mps_solution()</a></code> restores both. Bounds equal within 1e-9 (relative), crossed or not, are written as one fixed value; a wider crossing stops the write.</p></li>
+<li><p><code>write_mps(stream = TRUE)</code> writes <code>&lt;base&gt;_symbols.csv</code>: the parameters and mappings read, and the rows and columns built.</p></li>
+<li><p><code>write_mps(substitute = )</code> checks a sample of each definition against its equation after writing (<code>options(multimod.subst_check = )</code>), counts zero-defined tuples in <code>manifest.csv</code>, and keeps the row and column of a tuple whose definition does not imply the lower bound.</p></li>
 </ul></div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.6.0" id="multimod-060">multimod 0.6.0<a class="anchor" aria-label="anchor" href="#multimod-060"></a></h2>
@@ -113,7 +113,7 @@
 <li>
 <code><a href="../reference/check_matrix_numbers.html">check_matrix_numbers()</a></code> reports the coefficient range of an assembled LP.</li>
 <li>
-<code><a href="../reference/solve_mps.html">solve_mps()</a></code> solves an MPS file with HiGHS in this process, HiGHS through Julia, or cuOpt on this machine or inside WSL. cuOpt runs under a watchdog that stops a diverging or stalled solve (<code><a href="../reference/cuopt_watchdog.html">cuopt_watchdog()</a></code>), and can use its Python interface, which writes the solution at any status and saves and continues from PDLP’s warm-start data.</li>
+<code><a href="../reference/solve_mps.html">solve_mps()</a></code> solves an MPS file with HiGHS in this process, HiGHS through Julia, or cuOpt on this machine or inside WSL. cuOpt can use its Python interface, which writes the solution at any status and saves and continues from PDLP’s warm-start data.</li>
 <li>
 <code><a href="../reference/read_mps_solution.html">read_mps_solution()</a></code>, <code><a href="../reference/read_highs_solution.html">read_highs_solution()</a></code>, <code><a href="../reference/read_cuopt_solution.html">read_cuopt_solution()</a></code> and <code><a href="../reference/read_solver_solution.html">read_solver_solution()</a></code> read solutions back against the index tables, by position or, for a matrix written with names, by label.</li>
 </ul></div>

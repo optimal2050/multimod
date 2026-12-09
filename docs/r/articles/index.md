@@ -8,9 +8,9 @@
 - [Cheat sheet: Models across
   languages](https://optimal2050.github.io/multimod/r/articles/cheatsheet-multimod.md):
 
-  One linear model as an abstract syntax tree (AST): declared in R or
-  read from GAMS and MathProg, rendered to MathProg, JuMP, Pyomo, GAMS
-  and LaTeX, solved from its matrix with HiGHS or cuOpt, or through
+  One linear model as an abstract syntax tree (AST): read from GAMS and
+  MathProg or declared in R, rendered to MathProg, JuMP, Pyomo, GAMS and
+  LaTeX, solved from its matrix with HiGHS or cuOpt, or through
   generated code
 
 - [Configuring solver

@@ -105,6 +105,15 @@ and build options; detailed benchmarks will be reported separately.
 
 ## Installation
 
+The released version is on CRAN:
+
+``` r
+
+install.packages("multimod")
+```
+
+The development version is on GitHub:
+
 ``` r
 
 pak::pkg_install("optimal2050/multimod")

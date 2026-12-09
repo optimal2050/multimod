@@ -19,7 +19,8 @@ write_mps(
   presolve = getOption("multimod.presolve", FALSE),
   stream = FALSE,
   buckets = 64L,
-  substitute = getOption("multimod.substitute")
+  substitute = getOption("multimod.substitute"),
+  singletons = getOption("multimod.presolve_singletons", FALSE)
 )
 ```
 
@@ -108,6 +109,16 @@ write_mps(
   1000 by default, `0` for none). Defaults to
   `getOption("multimod.substitute")`.
 
+- singletons:
+
+  Logical; with `stream = TRUE` and `presolve = TRUE`, a row left with a
+  single entry is written as a bound on its column and dropped, and a
+  column the bounds fix at zero is dropped with its entries.
+  [`read_mps_solution()`](https://optimal2050.github.io/multimod/r/reference/read_mps_solution.md)
+  returns such a column as 0 and such a row with the activity its column
+  gives it; the row has no dual. Defaults to
+  `getOption("multimod.presolve_singletons", FALSE)`.
+
 ## Value
 
 Invisibly, a list of the paths written.
@@ -129,7 +140,7 @@ if (requireNamespace("highs", quietly = TRUE)) {
 }
 #> WARNING: Column names are not present, or contain duplicates: using names with prefix "c", beginning with suffix 0
 #> WARNING: Row    names are not present, or contain duplicates: using names with prefix "r", beginning with suffix 0
-#> Writing the model to C:\Users\admin\AppData\Local\Temp\RtmpC0AdyR\mps-97a44e74648c/toy.mps
+#> Writing the model to C:\Users\admin\AppData\Local\Temp\RtmpYbIGfY\mps-dc8846a56083/toy.mps
 #> [1] "toy.mps"           "toy_col_index.csv" "toy_dim_names.csv"
 #> [4] "toy_row_index.csv"
 ```

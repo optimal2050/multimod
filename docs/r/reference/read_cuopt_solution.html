@@ -85,8 +85,9 @@ presenting that as the optimum is the failure this guards.</p></dd>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
     <p>The same shape as <code><a href="read_highs_solution.html">read_highs_solution()</a></code>: <code>status</code>, <code>objective</code>,
-<code>columns</code> (<code>name</code>, <code>primal</code>, <code>dual</code> = <code>NA</code>), and <code>rows</code> = <code>NULL</code> to mark
-the absence of dual information.</p>
+<code>columns</code> (<code>name</code>, <code>primal</code>, <code>dual</code>: the reduced costs, or <code>NA</code>), and
+<code>rows</code> (<code>name</code>, <code>primal</code> = <code>NA</code>, as cuOpt returns no row activity, and
+<code>dual</code>), or <code>NULL</code> where there is no <code>.dual</code> file.</p>
     </div>
     <div class="section level2">
     <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
@@ -95,7 +96,10 @@ the absence of dual information.</p>
 <span id="cb1-3"><a href="#cb1-3" tabindex="-1"></a>c0 <span class="dv">0</span></span>
 <span id="cb1-4"><a href="#cb1-4" tabindex="-1"></a>c1 <span class="fl">1.5</span></span></code></pre><p></p></div>
 <p>There is <strong>no row section</strong>: cuOpt's <code>--solution-file</code> writes primal values
-only, so nothing on this path yields duals or marginals.</p>
+only. The Python interface of <code><a href="solve_mps.html">solve_mps()</a></code> writes the duals and the reduced
+costs beside it, in the same layout: <code>&lt;name&gt;.dual</code>, one value per row, and
+<code>&lt;name&gt;.rc</code>, one per column. They are read when present and when their
+status line is the solution's.</p>
     </div>
 
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>

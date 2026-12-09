@@ -2,8 +2,21 @@
 
 ## multimod (development version)
 
+- `cuopt_watchdog()` and the watchdog it configured are removed: a cuOpt
+  solve runs until the solver’s own `time_limit`. The solver’s output is
+  kept when `control$log_file` names a file.
+
+- [`write_mps()`](https://optimal2050.github.io/multimod/r/reference/write_mps.md)
+  gains `singletons`: with `stream = TRUE` and `presolve = TRUE` a row
+  left with one entry is written as a bound on its column, and a column
+  the bounds fix at zero is dropped.
+  [`read_mps_solution()`](https://optimal2050.github.io/multimod/r/reference/read_mps_solution.md)
+  restores both. Bounds equal within 1e-9 (relative), crossed or not,
+  are written as one fixed value; a wider crossing stops the write.
+
 - `write_mps(stream = TRUE)` writes `<base>_symbols.csv`: the parameters
   and mappings read, and the rows and columns built.
+
 - `write_mps(substitute = )` checks a sample of each definition against
   its equation after writing (`options(multimod.subst_check = )`),
   counts zero-defined tuples in `manifest.csv`, and keeps the row and
@@ -115,11 +128,9 @@ back to GAMS.
   reports the coefficient range of an assembled LP.
 - [`solve_mps()`](https://optimal2050.github.io/multimod/r/reference/solve_mps.md)
   solves an MPS file with HiGHS in this process, HiGHS through Julia, or
-  cuOpt on this machine or inside WSL. cuOpt runs under a watchdog that
-  stops a diverging or stalled solve
-  ([`cuopt_watchdog()`](https://optimal2050.github.io/multimod/r/reference/cuopt_watchdog.md)),
-  and can use its Python interface, which writes the solution at any
-  status and saves and continues from PDLP’s warm-start data.
+  cuOpt on this machine or inside WSL. cuOpt can use its Python
+  interface, which writes the solution at any status and saves and
+  continues from PDLP’s warm-start data.
 - [`read_mps_solution()`](https://optimal2050.github.io/multimod/r/reference/read_mps_solution.md),
   [`read_highs_solution()`](https://optimal2050.github.io/multimod/r/reference/read_highs_solution.md),
   [`read_cuopt_solution()`](https://optimal2050.github.io/multimod/r/reference/read_cuopt_solution.md)
