@@ -11,7 +11,7 @@ status](https://www.r-pkg.org/badges/version/multimod)](https://CRAN.R-project.o
 [![CRAN
 downloads](https://cranlogs.r-pkg.org/badges/grand-total/multimod)](https://cran.r-project.org/package=multimod)
 [![Lifecycle:
-experimental](https://img.shields.io/badge/lifecycle-experimental-orange.svg)](https://lifecycle.r-lib.org/articles/stages.html#experimental)
+maturing](https://img.shields.io/badge/lifecycle-maturing-blue.svg)](https://lifecycle.r-lib.org/articles/stages.html)
 [![License: Apache
 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 <!-- badges: end -->
