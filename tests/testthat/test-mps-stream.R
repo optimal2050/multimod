@@ -22,13 +22,17 @@ expect_same_mps <- function(model, engine = "r") {
   dir.create(dir)
   a <- file.path(dir, "a.mps")
   b <- file.path(dir, "b.mps")
-  write_mps(model, a, format = "csv")
-  withr::with_options(
+  wa <- write_mps(model, a, format = "csv")
+  wb <- withr::with_options(
     list(multimod.engine = engine),
     write_mps(model, b, format = "csv", stream = TRUE)
   )
   expect_false(dir.exists(paste0(b, ".parts")))
   expect_identical(normalised_mps(b), normalised_mps(a))
+  # both writers report the size of what they wrote, and agree on it
+  size <- c("n_rows", "n_cols", "nnz")
+  expect_identical(wb[size], wa[size])
+  expect_true(all(unlist(wa[size]) > 0))
   # the index tables of the two bundles are the same
   ia <- read.csv(file.path(dir, "a_col_index.csv"))
   ib <- read.csv(file.path(dir, "b_col_index.csv"))

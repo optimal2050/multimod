@@ -424,7 +424,8 @@ solve_highs <- function(model, lp = NULL, attach = TRUE, control = list(),
 #'   activity its column gives it; the row has no dual. Defaults to
 #'   `getOption("multimod.presolve_singletons", FALSE)`.
 #'
-#' @return Invisibly, a list of the paths written.
+#' @return Invisibly, a list of the paths written (`mps`, `col_index`,
+#'   `row_index`) and the size of the matrix (`n_rows`, `n_cols`, `nnz`).
 #' @export
 #' @examples
 #' if (requireNamespace("highs", quietly = TRUE)) {
@@ -487,7 +488,10 @@ write_mps <- function(model, file, index_dir = dirname(file), lp = NULL,
       )
     )
   }
-  invisible(list(mps = file, col_index = paths$col_index, row_index = paths$row_index))
+  nnz <- if (methods::is(lp$A, "sparseMatrix")) length(lp$A@x) else sum(lp$A != 0)
+  invisible(list(mps = file, col_index = paths$col_index, row_index = paths$row_index,
+                 n_rows = as.numeric(nrow(lp$A)), n_cols = as.numeric(ncol(lp$A)),
+                 nnz = as.numeric(nnz)))
 }
 
 #' Write the index tables beside an MPS file
@@ -812,5 +816,7 @@ write_mps <- function(model, file, index_dir = dirname(file), lp = NULL,
       sprintf(", %.0f s", as.numeric(difftime(Sys.time(), t0, units = "secs")))
     )
   }
-  invisible(list(mps = file, col_index = paths$col_index, row_index = paths$row_index))
+  invisible(list(mps = file, col_index = paths$col_index, row_index = paths$row_index,
+                 n_rows = as.numeric(nrow_out), n_cols = as.numeric(ncol_out),
+                 nnz = as.numeric(nnz)))
 }

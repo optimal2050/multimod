@@ -81,7 +81,8 @@ activity its column gives it; the row has no dual. Defaults to
 \code{getOption("multimod.presolve_singletons", FALSE)}.}
 }
 \value{
-Invisibly, a list of the paths written.
+Invisibly, a list of the paths written (\code{mps}, \code{col_index},
+\code{row_index}) and the size of the matrix (\code{n_rows}, \code{n_cols}, \code{nnz}).
 }
 \description{
 HiGHS writes MPS quickly precisely because it does not carry symbolic names:

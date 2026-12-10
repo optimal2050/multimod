@@ -1,5 +1,8 @@
 # multimod (development version)
 
+* `write_mps()` also returns the size of the matrix it wrote: `n_rows`,
+  `n_cols` and `nnz`.
+
 * The C++ sources include `<cstddef>` and the other standard headers they
   use directly, so the package compiles with GCC 11 (Ubuntu 22.04), where
   `size_t` was not declared
