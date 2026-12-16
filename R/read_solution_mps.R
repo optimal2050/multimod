@@ -504,7 +504,7 @@ read_mps_solution <- function(sol, index_dir = NULL, col_index = NULL,
   dual <- bare(ri)
   ired <- if ("ired" %in% names(ri)) ri$ired else NULL
   if (!is.null(ired)) data.table::set(dual, j = "ired", value = NULL)
-  for (cl in intersect(c("bcol", "bcoef"), names(dual))) data.table::set(dual, j = cl, value = NULL)
+  for (cl in intersect(c("bcol", "bcoef", "shift"), names(dual))) data.table::set(dual, j = cl, value = NULL)
   n_rows <- if (is.null(ired)) nrow(ri) else sum(!is.na(ired))
   decoded <- rep(FALSE, nrow(ri))
   if (is.null(sol$rows) || !nrow(sol$rows)) {
@@ -529,21 +529,52 @@ read_mps_solution <- function(sol, index_dir = NULL, col_index = NULL,
       # activity is 0 by construction; its dual is not available
       rv <- ifelse(is.na(ired), 0, rv[ired])
       rmg <- rmg[ired]
+      # the entries on fixed columns left the matrix for the right-hand side
+      shift <- if ("shift" %in% names(ri)) as.numeric(ri$shift) else NULL
+      if (!is.null(shift)) rv <- rv - shift
       if ("bcol" %in% names(ri)) {
-        # a row written as a bound on its column: its activity is the
-        # column's value times the row's entry
+        maximise <- identical(attr(col_index, "objective")$sense, "max")
+        rs <- .elim_resolve(elim, nrow(ci))
         b <- which(!is.na(ri$bcol))
-        rv[b] <- ri$bcoef[b] * primal$value[ri$bcol[b]]
+        # a row written as a bound on its column: its activity is the
+        # column's value times the row's entry; the entry of a fixed column
+        # is in the shift already
+        on_fixed <- !is.na(rs$root[ri$bcol[b]])
+        rv[b] <- ifelse(on_fixed, 0, ri$bcoef[b] * primal$value[ri$bcol[b]]) -
+          (if (is.null(shift)) 0 else shift[b])
         # ... and its dual is the reduced cost that bound left on the column
-        rb <- .bound_row_duals(
-          ri, b, ci, elim, primal$value, primal$reduced_cost,
-          identical(attr(col_index, "objective")$sense, "max")
-        )
-        rmg[b] <- rb$dual
-        decoded[b[!is.na(rb$dual)]] <- TRUE
-        if (length(rb$cleared)) {
-          data.table::set(primal, i = rb$cleared, j = "reduced_cost", value = 0)
+        hand <- function(rows) {
+          rb <- .bound_row_duals(
+            ri, rows, ci, elim, primal$value, primal$reduced_cost, maximise,
+            resolved = rs, activity = rv[rows]
+          )
+          rmg[rows] <<- rb$dual
+          decoded[rows[!is.na(rb$dual)]] <<- TRUE
+          if (length(rb$cleared)) {
+            data.table::set(primal, i = rb$cleared, j = "reduced_cost", value = 0)
+          }
         }
+        hand(b[!on_fixed])
+        # a fixed column is not in the reduced LP: its reduced cost is its
+        # cost less its entries times the row duals, the rows that fix it
+        # left out, and goes to those rows in turn. A row that fixes a column
+        # may hold columns fixed before it, so the columns are taken from the
+        # last fixed to the first
+        fixed <- attr(col_index, "fixed")
+        b_fixed <- b[on_fixed]
+        if (!is.null(fixed) && nrow(fixed)) {
+          b_root <- rs$root[ri$bcol[b_fixed]]
+          pass <- elim$pass[match(fixed$col, elim$col)]
+          for (p in sort(unique(pass), decreasing = TRUE)) {
+            rc <- .fixed_reduced_costs(fixed[pass == p], rmg, ri$bcol, rs$root)
+            data.table::set(primal, i = rc$col, j = "reduced_cost", value = rc$value)
+            now <- b_root %in% rc$col
+            hand(b_fixed[now])
+            b_fixed <- b_fixed[!now]
+            b_root <- b_root[!now]
+          }
+        }
+        hand(b_fixed)
       }
     }
     data.table::set(dual, j = "value", value = rv)
@@ -581,33 +612,31 @@ read_mps_solution <- function(sol, index_dir = NULL, col_index = NULL,
 #' @param ci The column index; `elim` its eliminated-column table.
 #' @param x,rc Column values and reduced costs, in index order.
 #' @param maximise Is the objective maximised?
+#' @param resolved The eliminated columns resolved, from `.elim_resolve()`;
+#'   computed when not given.
+#' @param activity The activity of each row of `b`; the column's value times
+#'   the entry when not given.
 #' @return `dual`, one per row of `b` (`NA` where the column has no reduced
 #'   cost), and `cleared`, the columns whose reduced cost went to a row.
 #' @keywords internal
 #' @noRd
-.bound_row_duals <- function(ri, b, ci, elim, x, rc, maximise = FALSE) {
+.bound_row_duals <- function(ri, b, ci, elim, x, rc, maximise = FALSE,
+                             resolved = NULL, activity = NULL) {
   col <- as.integer(ri$bcol[b])
   k <- as.numeric(ri$bcoef[b])
-  if (!is.null(elim) && nrow(elim)) {
-    ref <- rep(NA_integer_, nrow(ci))
-    cf <- rep(NA_real_, nrow(ci))
-    gone <- rep(FALSE, nrow(ci))
-    ref[elim$col] <- as.integer(elim$ref)
-    cf[elim$col] <- as.numeric(elim$coef)
-    gone[elim$col] <- TRUE
-    for (pass in seq_len(64L)) {
-      e <- which(!is.na(col) & gone[col])
-      if (!length(e)) break
-      k[e] <- k[e] * cf[col[e]]
-      col[e] <- ref[col[e]]
-    }
-  }
+  if (is.null(resolved)) resolved <- .elim_resolve(elim, nrow(ci))
+  # an eliminated column is followed to the kept column it is written in
+  # terms of, or to the fixed column it resolves to
+  fixed <- !is.na(resolved$root[col])
+  k <- k * ifelse(fixed, resolved$mult[col], resolved$coef[col])
+  col <- ifelse(fixed, resolved$root[col], resolved$ref[col])
   rhs <- as.numeric(ri$rhs[b])
   sense <- as.character(ri$sense[b])
   xv <- x[col]
   d <- rc[col]
   ok <- !is.na(col) & !is.na(xv) & !is.na(d) & !is.na(k) & k != 0
-  active <- abs(k * xv - rhs) <= 1e-6 * (1 + abs(rhs))
+  if (is.null(activity)) activity <- k * xv
+  active <- abs(activity - rhs) <= 1e-6 * (1 + abs(rhs))
   upper <- (sense == "<=" & k > 0) | (sense == ">=" & k < 0)
   sgn <- if (isTRUE(maximise)) -d else d
   side <- sense == "==" | (upper & sgn < 0) | (!upper & sgn > 0)
@@ -617,6 +646,73 @@ read_mps_solution <- function(sol, index_dir = NULL, col_index = NULL,
   out[ok] <- 0
   out[take] <- d[take] / k[take]
   list(dual = out, cleared = col[take])
+}
+
+#' The eliminated columns resolved through their chains
+#'
+#' @param elim The eliminated-column table (`col`, `ref`, `coef`, `pass`).
+#' @param n Number of columns of the full index.
+#' @return Per column: `ref`, the kept column it is written in terms of
+#'   (itself when kept, `NA` when it resolves to a fixed column) with factor
+#'   `coef`; `root`, the fixed column it resolves to (`NA` otherwise) with
+#'   factor `mult`.
+#' @keywords internal
+#' @noRd
+.elim_resolve <- function(elim, n) {
+  ref <- seq_len(n)
+  coef <- rep(1, n)
+  root <- rep(NA_integer_, n)
+  mult <- rep(1, n)
+  if (!is.null(elim) && nrow(elim)) {
+    for (p in sort(unique(elim$pass), decreasing = TRUE)) {
+      e <- elim[elim$pass == p]
+      fx <- is.na(e$ref)
+      if (any(fx)) {
+        ref[e$col[fx]] <- NA_integer_
+        coef[e$col[fx]] <- 0
+        root[e$col[fx]] <- e$col[fx]
+      }
+      if (any(!fx)) {
+        x <- e$col[!fx]
+        y <- e$ref[!fx]
+        ref[x] <- ref[y]
+        coef[x] <- e$coef[!fx] * coef[y]
+        root[x] <- root[y]
+        mult[x] <- e$coef[!fx] * mult[y]
+      }
+    }
+  }
+  list(ref = ref, coef = coef, root = root, mult = mult)
+}
+
+#' Reduced costs of the columns fixed at a nonzero value
+#'
+#' @param fixed The entries of those columns (`row`, `col`, `coef`), row 0
+#'   being the objective.
+#' @param y Row duals, full index.
+#' @param bcol The column each row was written as a bound on (`NA`: not a
+#'   bound row); `root` the fixed column each column resolves to.
+#' @return `col` and `value`: the cost less the entries times the duals of
+#'   the rows, without the rows that are bounds on the column itself. A dual
+#'   that is not known counts as zero.
+#' @keywords internal
+#' @noRd
+.fixed_reduced_costs <- function(fixed, y, bcol, root) {
+  r <- as.integer(fixed$row)
+  cl <- as.integer(fixed$col)
+  a <- as.numeric(fixed$coef)
+  obj <- r == 0L
+  own <- rep(FALSE, length(r))
+  k <- which(!obj)
+  rt <- root[bcol[r[k]]]
+  own[k] <- !is.na(rt) & rt == cl[k]
+  yr <- rep(0, length(r))
+  use <- !obj & !own
+  yr[use] <- y[r[use]]
+  yr[is.na(yr)] <- 0
+  part <- ifelse(obj, a, -a * yr)
+  s <- data.table::data.table(col = cl, part = part)[, list(value = sum(part)), by = "col"]
+  list(col = s$col, value = s$value)
 }
 
 #' Place values into index order by their parsed position
@@ -789,6 +885,8 @@ read_mps_solution <- function(sol, index_dir = NULL, col_index = NULL,
   if (!is.null(el)) {
     data.table::setattr(ci, "eliminated", data.table::as.data.table(el))
   }
+  fx <- if ("jred" %in% names(ci)) .load_dataframe(file.path(index_dir, paste0(base, "_fixed")), format) else NULL
+  if (!is.null(fx)) data.table::setattr(ci, "fixed", data.table::as.data.table(fx))
   # variables substituted at build time are rebuilt from their definitions
   sd <- file.path(index_dir, paste0(base, "_subst"))
   if (file.exists(file.path(sd, "manifest.csv"))) {

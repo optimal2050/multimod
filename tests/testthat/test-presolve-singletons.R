@@ -67,6 +67,29 @@ test_that("single-entry rows become bounds and a column fixed at zero is dropped
   expect_equal(full[1] - 2 * full[2] + full[3], 0)
 })
 
+test_that("an inequality left with one entry by a column fixed at zero becomes a bound", {
+  ns <- asNamespace("multimod")
+  # x1 = 0;  x2 - 3 x1 <= 0;  x2 + x3 + x4 <= 5;  x3 - x1 >= 1
+  sense <- c("==", "<=", "<=", ">=")
+  scan <- ns$mm_scan_open(4, 4, 4L, ifelse(sense == "==", 1L, 2L), 1L)
+  ns$mm_scan_add(
+    scan, c(1L, 2L, 2L, 3L, 3L, 3L, 4L, 4L), c(1L, 1L, 2L, 2L, 3L, 4L, 1L, 3L),
+    c(1, -3, 1, 1, 1, 1, -1, 1)
+  )
+  m <- ns$.mx_presolve_map(scan, sense, c(0, 0, 5, 1), rep(0, 4), rep(Inf, 4),
+    full = TRUE, singletons = TRUE
+  )
+  # row 2 is x2 <= 0 once x1 is gone, which fixes x2; row 4 is x3 >= 1
+  expect_setequal(m$rowbounds$row, c(1L, 2L, 4L))
+  expect_equal(m$rowbounds$col[order(m$rowbounds$row)], c(1L, 2L, 3L))
+  expect_setequal(m$eliminated$col, 1:2)
+  expect_true(all(is.na(m$eliminated$ref)))
+  expect_equal(m$col_lo[3], 1)
+  # row 3 keeps its two live entries
+  expect_identical(m$ired, c(0L, 0L, 1L, 0L))
+  expect_identical(m$jred, c(0L, 0L, 1L, 2L))
+})
+
 test_that("a second bound on a column fixed at zero that it cannot meet is reported", {
   ns <- asNamespace("multimod")
   # x1 = 0 and x1 >= 1
@@ -121,4 +144,121 @@ test_that("bounds from a >= and a <= row one rounding apart become one fixed val
   )
   expect_identical(m$col_lo[1], m$col_up[1])
   expect_equal(m$col_lo[1], b, tolerance = 1e-12)
+})
+
+# s = 2;  k - s = 0;  a1 - 0.5 k <= 0;  a2 - 0.25 k <= 0;  a1 + a2 + u >= 3
+# min 0.3 s + a1 + 2 a2 + 10 u, written and solved with or without the
+# presolve: s is fixed by its row, k by the row s leaves with one entry
+fixed_lp <- function(dir, reduce, maximum = FALSE) {
+  ns <- asNamespace("multimod")
+  i <- c(1L, 2L, 2L, 3L, 3L, 4L, 4L, 5L, 5L, 5L)
+  j <- c(1L, 2L, 1L, 3L, 2L, 4L, 2L, 3L, 4L, 5L)
+  x <- c(1, 1, -1, 1, -0.5, 1, -0.25, 1, 1, 1)
+  sense <- c("==", "==", "<=", "<=", ">=")
+  rhs <- c(2, 0, 0, 0, 3)
+  cost <- c(0.3, 0, 1, 2, 10) * (if (maximum) -1 else 1)
+  ci <- data.table::data.table(j = 1:5, symbol = c("s", "k", "a", "a", "u"), lo = 0, up = Inf, vtype = "positive")
+  ri <- data.table::data.table(i = 1:5, symbol = c("fix", "cap", "lim", "lim", "dem"), sense = sense, rhs = rhs)
+  sink <- ns$mm_sink_open(file.path(dir, "parts"), 2L, 5, 5)
+  elim <- NULL
+  map <- NULL
+  fixed <- NULL
+  offset <- 0
+  if (reduce) {
+    scan <- ns$mm_scan_open(5, 5, 4L, ifelse(sense == "==" & rhs == 0, 1L, 2L), 1L)
+    ns$mm_scan_attach(scan, sink)
+    ns$mm_scan_add(scan, i, j, x)
+    ns$mm_sink_close(sink)
+    pm <- ns$.mx_presolve_map(scan, sense, rhs, ci$lo, ci$up, singletons = TRUE)
+    map <- pm$map
+    elim <- pm$eliminated
+    ns$mm_sink_remap(sink, map, 1e-12)
+    fx <- ns$mm_sink_fixed(sink)
+    ri$shift <- fx$shift
+    fixed <- data.table::data.table(row = fx$row, col = fx$col, coef = fx$x)
+    rs <- ns$mm_map_resolve(map, 1:5)
+    offset <- sum(cost * rs$value)
+    k <- which(rs$root > 0L)
+    fixed <- rbind(fixed, data.table::data.table(row = 0L, col = rs$root[k], coef = cost[k] * rs$mult[k]))
+    ci$jred <- ns$mm_map_positions(map, "col")
+    ri$ired <- ns$mm_map_positions(map, "row")
+    ri$bcol <- NA_integer_
+    ri$bcoef <- NA_real_
+    ri$bcol[pm$rowbounds$row] <- pm$rowbounds$col
+    ri$bcoef[pm$rowbounds$row] <- pm$rowbounds$coef
+  } else {
+    ns$mm_sink_write(sink, i, j, x)
+    ns$mm_sink_close(sink)
+  }
+  ns$mm_mps_write(
+    file.path(dir, "model.mps"), sink, map, match(sense, c("==", "<=", ">=")) - 1L, rhs,
+    1:5, cost, ci$lo, ci$up, maximum, 1e-12
+  )
+  ns$.write_index_tables(ci, ri, elim, dir, "model", "csv",
+    objective = list(symbol = "obj", sense = if (maximum) "max" else "min", offset = offset, flattened = TRUE),
+    fixed = fixed
+  )
+  solve_mps(file.path(dir, "model.mps"))
+  s <- read_mps_solution(file.path(dir, "model.sol"), index_dir = dir, format = "csv", solver = "highs")
+  s$eliminated <- elim
+  s
+}
+
+test_that("a column fixed at a value leaves the LP and its entries move to the right-hand sides", {
+  ns <- asNamespace("multimod")
+  sense <- c("==", "<=", "<=", ">=")
+  rhs <- c(2, 0, 0, 3)
+  scan <- ns$mm_scan_open(4, 4, 4L, ifelse(sense == "==" & rhs == 0, 1L, 2L), 1L)
+  ns$mm_scan_add(
+    scan, c(1L, 2L, 2L, 3L, 3L, 4L, 4L, 4L), c(1L, 2L, 1L, 3L, 1L, 2L, 3L, 4L),
+    c(1, 1, -0.5, 1, -0.25, 1, 1, 1)
+  )
+  m <- ns$.mx_presolve_map(scan, sense, rhs, rep(0, 4), rep(Inf, 4), full = TRUE, singletons = TRUE)
+  # s is fixed at 2; the two limits are bounds a1 <= 1 and a2 <= 0.5
+  expect_equal(m$eliminated$col, 1L)
+  expect_true(is.na(m$eliminated$ref))
+  expect_equal(m$eliminated$cst, 2)
+  expect_setequal(m$rowbounds$row, 1:3)
+  expect_equal(m$col_up[2:3], c(1, 0.5))
+  expect_identical(m$ired, c(0L, 0L, 0L, 1L))
+  expect_identical(m$jred, c(0L, 1L, 2L, 3L))
+  # the map holds the value of a fixed column in place of a factor
+  expect_identical(m$ref[1], 0L)
+  expect_equal(m$coef[1], 2)
+})
+
+test_that("a column the model's own bounds fix is eliminated like one a row fixes", {
+  ns <- asNamespace("multimod")
+  # x1 in [3, 3];  x2 - 2 x1 <= 0;  x1 + x2 + x3 = 0
+  sense <- c("<=", "==")
+  scan <- ns$mm_scan_open(2, 3, 4L, c(2L, 1L), 1L)
+  ns$mm_scan_add(scan, c(1L, 1L, 2L, 2L, 2L), c(2L, 1L, 1L, 2L, 3L), c(1, -2, 1, 1, 1))
+  m <- ns$.mx_presolve_map(scan, sense, c(0, 0), c(3, 0, -Inf), c(3, Inf, Inf),
+    full = TRUE, singletons = TRUE
+  )
+  fx <- m$eliminated[is.na(m$eliminated$ref)]
+  expect_equal(fx$col, 1L)
+  expect_equal(fx$cst, 3)
+  expect_equal(m$rowbounds$row, 1L)
+  expect_equal(m$col_up[2], 6)
+  # the equality has a right-hand side now and is no doubleton
+  expect_identical(m$ired, c(0L, 1L))
+  expect_identical(m$jred, c(0L, 1L, 2L))
+})
+
+test_that("the solution and the duals of a fixed column's rows are those of the full LP", {
+  skip_on_cran()
+  skip_if_not_installed("highs")
+  for (maximum in c(FALSE, TRUE)) {
+    a <- fixed_lp(withr::local_tempdir(), FALSE, maximum)
+    b <- fixed_lp(withr::local_tempdir(), TRUE, maximum)
+    expect_equal(b$eliminated$cst, c(2, 2))
+    expect_equal(b$objective, a$objective)
+    expect_equal(abs(b$objective), 17.6)
+    expect_equal(b$primal$value, c(2, 2, 1, 0.5, 1.5))
+    expect_equal(b$dual$value, a$dual$value)
+    expect_equal(b$dual$marginal, a$dual$marginal)
+    expect_equal(abs(b$dual$marginal), c(6.2, 6.5, 9, 8, 10))
+    expect_equal(b$primal$reduced_cost[1:2], c(0, 0))
+  }
 })

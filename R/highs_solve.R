@@ -419,9 +419,13 @@ solve_highs <- function(model, lp = NULL, attach = TRUE, control = list(),
 #'   Defaults to `getOption("multimod.substitute")`.
 #' @param singletons Logical; with `stream = TRUE` and `presolve = TRUE`, a
 #'   row left with a single entry is written as a bound on its column and
-#'   dropped, and a column the bounds fix at zero is dropped with its entries.
-#'   [read_mps_solution()] returns such a column as 0 and such a row with the
-#'   activity its column gives it; the row has no dual. Defaults to
+#'   dropped, and a column the bounds fix at one value is dropped, its entries
+#'   moving to the right-hand sides and its cost to the objective's constant
+#'   part. [read_mps_solution()] returns such a column at its value and such
+#'   a row with its activity; the row's dual is the reduced cost its bound
+#'   left on the column. The reduced cost of a column fixed at a value other
+#'   than zero is rebuilt from its entries, kept beside the index tables
+#'   (`<base>_fixed`); a column fixed at zero has none. Defaults to
 #'   `getOption("multimod.presolve_singletons", FALSE)`.
 #'
 #' @return Invisibly, a list of the paths written (`mps`, `col_index`,
@@ -498,7 +502,7 @@ write_mps <- function(model, file, index_dir = dirname(file), lp = NULL,
 #' @keywords internal
 #' @noRd
 .write_index_tables <- function(col_index, row_index, eliminated, index_dir, base, format,
-                                keep_subst = FALSE, objective = NULL) {
+                                keep_subst = FALSE, objective = NULL, fixed = NULL) {
   # the decoder rebuilds substituted variables from this directory; a stale
   # one from an earlier run must not survive a run without substitution
   if (!keep_subst) unlink(file.path(index_dir, paste0(base, "_subst")), recursive = TRUE)
@@ -561,6 +565,13 @@ write_mps <- function(model, file, index_dir = dirname(file), lp = NULL,
       elim_path,
       format = format
     )
+  }
+  # the entries of the columns fixed at a nonzero value, from which the
+  # decoder rebuilds their reduced costs
+  fixed_path <- file.path(index_dir, paste0(base, "_fixed"))
+  unlink(paste0(fixed_path, c("", ".parquet", ".arrow", ".feather", ".ipc", ".csv")))
+  if (!is.null(fixed) && nrow(fixed)) {
+    .save_dataframe(data.table::setDF(data.table::copy(fixed)), fixed_path, format = format)
   }
   # dim_names rides along inside parquet/Arrow IPC but is lost by CSV, so write it
   # explicitly too - otherwise a csv bundle cannot be mapped back to symbols
@@ -690,6 +701,8 @@ write_mps <- function(model, file, index_dir = dirname(file), lp = NULL,
   eliminated <- NULL
   rowbounds <- NULL
   map <- NULL
+  shift <- NULL
+  fixed <- NULL
 
   if (isTRUE(presolve)) {
     # one build: the entries are spooled raw to the sink while the scan
@@ -699,7 +712,8 @@ write_mps <- function(model, file, index_dir = dirname(file), lp = NULL,
     track <- as.integer(getOption("multimod.presolve_track", 4L))
     sink <- mm_sink_open(parts, as.integer(buckets), nrow_lp, ncol_lp)
     # only an equality row can be substituted away: the others just count,
-    # or with `singletons` are kept when they hold a single entry
+    # or with `singletons` are kept while short, to become a bound when a
+    # single entry is left
     tracked <- if (isTRUE(singletons)) ifelse(sense_code == 0L, 1L, 2L) else sense_code == 0L
     scan <- structure(mm_scan_open(nrow_lp, ncol_lp, track, tracked, .mx_threads()),
       class = "mm_scan"
@@ -728,6 +742,22 @@ write_mps <- function(model, file, index_dir = dirname(file), lp = NULL,
     if (verbose) message(format(Sys.time(), "[%H:%M:%S] "), "applying the substitution to the spooled entries")
     # the buckets of the reduced LP are cut at equal entry counts
     mm_sink_remap(sink, map, ztol)
+    # what the columns fixed at a value moved out of the matrix: a shift of
+    # the right-hand sides, their entries for the decode, and a constant in
+    # the objective
+    fx <- mm_sink_fixed(sink)
+    shift <- fx$shift
+    if (length(fx$row)) fixed <- data.table::data.table(row = fx$row, col = fx$col, coef = fx$x)
+    rm(fx)
+    if (length(ob$j)) {
+      rs <- mm_map_resolve(map, as.integer(ob$j))
+      ob$offset <- ob$offset + sum(ob$x * rs$value)
+      k <- which(rs$root > 0L)
+      if (length(k)) {
+        # the objective is row 0 of the table
+        fixed <- rbind(fixed, data.table::data.table(row = 0L, col = rs$root[k], coef = ob$x[k] * rs$mult[k]))
+      }
+    }
     nrow_out <- sum(!is.na(mm_map_positions(map, "row")))
     ncol_out <- sum(!is.na(mm_map_positions(map, "col")))
   } else {
@@ -745,6 +775,7 @@ write_mps <- function(model, file, index_dir = dirname(file), lp = NULL,
   }
   row_index <- data.table::setDT(as.list(row_index))
   data.table::set(row_index, j = "rhs", value = rhs)
+  if (!is.null(shift)) data.table::set(row_index, j = "shift", value = shift)
   if (!is.null(map)) {
     col_index <- data.table::setDT(as.list(col_index))
     data.table::set(col_index, j = "jred", value = mm_map_positions(map, "col"))
@@ -777,7 +808,8 @@ write_mps <- function(model, file, index_dir = dirname(file), lp = NULL,
       symbol = obj_sym$symbol,
       sense = if (obj_sym$maximum) "max" else "min",
       offset = ob$offset, flattened = flattened
-    )
+    ),
+    fixed = fixed
   )
   # what the build read, for telling two matrices of one scenario apart
   if (!is.null(symbols)) {

@@ -243,12 +243,15 @@ lp_presolve <- function(lp, steps = "doubletons", max_pass = 50L,
       call. = FALSE
     )
   }
+  # a fixed column has no reference; `cst` holds its value, and is written
+  # only when a column is fixed at a value other than zero
+  el <- data.table::data.table(
+    col = m$col, ref = ifelse(m$ref == 0L, NA_integer_, m$ref), coef = m$coef, pass = m$pass
+  )
+  if (any(m$cst != 0)) data.table::set(el, j = "cst", value = m$cst)
   out <- list(
     map = m$map,
-    # a column fixed at zero has no reference
-    eliminated = data.table::data.table(
-      col = m$col, ref = ifelse(m$ref == 0L, NA_integer_, m$ref), coef = m$coef, pass = m$pass
-    ),
+    eliminated = el,
     # the single-entry rows turned into bounds: the row, its column, its entry
     rowbounds = data.table::data.table(row = m$rb_row, col = m$rb_col, coef = m$rb_coef),
     passes = m$passes
@@ -425,8 +428,9 @@ lp_presolve <- function(lp, steps = "doubletons", max_pass = 50L,
   if (fill_eliminated && !is.null(eliminated) && nrow(eliminated)) {
     for (p in sort(unique(eliminated$pass), decreasing = TRUE)) {
       e <- eliminated[eliminated$pass == p]
-      # a column without a reference is fixed at zero
-      out[e$col] <- ifelse(is.na(e$ref), 0, e$coef * out[e$ref])
+      # a column without a reference is fixed, at `cst` or at zero
+      cst <- if (is.null(e$cst)) 0 else e$cst
+      out[e$col] <- ifelse(is.na(e$ref), cst, e$coef * out[e$ref])
     }
   }
   out

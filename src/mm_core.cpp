@@ -11,6 +11,7 @@
 #include <cpp11/list.hpp>
 #include <cpp11/strings.hpp>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstring>
 #include <functional>
@@ -388,8 +389,10 @@ list mm_presolve_map(sexp scan, sexp candidate, sexp is_int, doubles col_lo, dou
     stop("presolve: %s", e.what());
   }
   sexp col = int_vector(m->el_col), ref = int_vector(m->el_ref), coef = dbl_vector(m->el_coef), pass = int_vector(m->el_pass);
+  sexp cst = dbl_vector(m->el_cst);
   std::vector<int32_t>().swap(m->el_col); std::vector<int32_t>().swap(m->el_ref);
   std::vector<double>().swap(m->el_coef); std::vector<int32_t>().swap(m->el_pass);
+  std::vector<double>().swap(m->el_cst);
   sexp rb_row = int_vector(m->rb_row), rb_col = int_vector(m->rb_col), rb_coef = dbl_vector(m->rb_coef);
   std::vector<int32_t>().swap(m->rb_row); std::vector<int32_t>().swap(m->rb_col); std::vector<double>().swap(m->rb_coef);
   double crossing = static_cast<double>(m->crossing);
@@ -397,7 +400,7 @@ list mm_presolve_map(sexp scan, sexp candidate, sexp is_int, doubles col_lo, dou
   external_pointer<multimod::PresolveMap> ptr(m.release());
   return writable::list({
     "map"_nm = sexp(static_cast<SEXP>(ptr)),
-    "col"_nm = col, "ref"_nm = ref, "coef"_nm = coef, "pass"_nm = pass,
+    "col"_nm = col, "ref"_nm = ref, "coef"_nm = coef, "cst"_nm = cst, "pass"_nm = pass,
     "rb_row"_nm = rb_row, "rb_col"_nm = rb_col, "rb_coef"_nm = rb_coef,
     "crossing"_nm = as_sexp(crossing), "passes"_nm = as_sexp(passes)});
 }
@@ -424,6 +427,44 @@ list mm_map_vectors(sexp map) {
     "ref"_nm = int_vector(m->ref), "coef"_nm = dbl_vector(m->coef),
     "col_lo"_nm = dbl_vector(m->col_lo), "col_up"_nm = dbl_vector(m->col_up),
     "nnz"_nm = dbl_vector(nnz)});
+}
+
+// How the given columns (1-based, full index) resolve: `value`, the fixed
+// value of a column that resolves to one (0 otherwise), and for a nonzero
+// one the fixed column it resolves to and the factor (`root` 0 otherwise)
+[[cpp11::register]]
+list mm_map_resolve(sexp map, integers j) {
+  external_pointer<multimod::PresolveMap> m(map);
+  R_xlen_t n = j.size();
+  std::vector<double> value(static_cast<size_t>(n), 0.0), mult(static_cast<size_t>(n), 0.0);
+  std::vector<int> root(static_cast<size_t>(n), 0);
+  for (R_xlen_t k = 0; k < n; ++k) {
+    int c = INTEGER(j)[k];
+    if (c < 1 || static_cast<size_t>(c) > m->jred.size()) stop("column outside the map");
+    if (m->jred[c - 1] != 0 || m->ref[c - 1] != 0) continue;
+    value[k] = m->coef[c - 1];
+    auto it = std::lower_bound(m->fx_col.begin(), m->fx_col.end(), c);
+    if (it != m->fx_col.end() && *it == c) {
+      size_t q = static_cast<size_t>(it - m->fx_col.begin());
+      root[k] = m->fx_root[q];
+      mult[k] = m->fx_mult[q];
+    }
+  }
+  return writable::list({"value"_nm = dbl_vector(value), "root"_nm = int_vector(root), "mult"_nm = dbl_vector(mult)});
+}
+
+// after mm_sink_remap(): the right-hand side shift of every row (NULL when
+// nothing moved) and the entries of the columns fixed at a nonzero value
+[[cpp11::register]]
+list mm_sink_fixed(sexp sink) {
+  external_pointer<multimod::Sink> p(sink);
+  const std::vector<multimod::Entry>& e = p->fixed_entries();
+  std::vector<int> row(e.size()), col(e.size());
+  std::vector<double> x(e.size());
+  for (size_t k = 0; k < e.size(); ++k) { row[k] = e[k].row + 1; col[k] = e[k].col + 1; x[k] = e[k].x; }
+  sexp shift = R_NilValue;
+  if (!p->row_shift().empty()) shift = dbl_vector(p->row_shift());
+  return writable::list({"shift"_nm = shift, "row"_nm = int_vector(row), "col"_nm = int_vector(col), "x"_nm = dbl_vector(x)});
 }
 
 // apply a composed map to the spooled entries

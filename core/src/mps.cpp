@@ -2,12 +2,15 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <limits>
 #include <stdexcept>
+#include <string>
 #include <sys/stat.h>
+#include <utility>
 
 #ifdef _WIN32
 #include <direct.h>
@@ -131,6 +134,8 @@ void Sink::remap(const int* ired, const int* jred, const int* ref, const double*
   closed_ = false;
   open_files();
   std::vector<Entry> v;
+  bool moved = false;
+  if (pm_) shift_.assign(static_cast<size_t>(nrow_full), 0.0);
   for (int b = 0; b < old_buckets; ++b) {
     FILE* f = std::fopen(raw[b].c_str(), "rb");
     if (!f) throw std::runtime_error("cannot read " + raw[b]);
@@ -144,11 +149,23 @@ void Sink::remap(const int* ired, const int* jred, const int* ref, const double*
     std::remove(raw[b].c_str());
     for (const Entry& e : v) {
       if (e.row < 0 || e.row >= nrow_full || e.col < 0 || e.col >= ncol_full) throw std::runtime_error("entry outside the LP dimensions");
-      if (ired[e.row] == 0) continue;                 // an eliminated row
       int32_t c = e.col;
       double x = e.x;
+      if (jred[c] == 0 && ref[c] == 0) {              // resolves to a fixed value
+        if (pm_ && coef[c] != 0.0) {
+          shift_[e.row] -= x * coef[c];
+          moved = true;
+          if (ired[e.row] != 0 || pm_->bound_row[e.row]) {
+            auto it = std::lower_bound(pm_->fx_col.begin(), pm_->fx_col.end(), c + 1);
+            if (it == pm_->fx_col.end() || *it != c + 1) throw std::runtime_error("a fixed column is not in the map");
+            size_t q = static_cast<size_t>(it - pm_->fx_col.begin());
+            fixed_.push_back(Entry{e.row, pm_->fx_root[q] - 1, x * pm_->fx_mult[q]});
+          }
+        }
+        continue;
+      }
+      if (ired[e.row] == 0) continue;                 // an eliminated row
       if (jred[c] == 0) {                             // an eliminated column
-        if (ref[c] == 0) continue;                    // fixed at zero
         x *= coef[c];
         c = ref[c] - 1;
         if (c < 0 || jred[c] == 0) throw std::runtime_error("substitution refers to an eliminated column");
@@ -159,6 +176,7 @@ void Sink::remap(const int* ired, const int* jred, const int* ref, const double*
   close();
   merge_ = true;
   tol_ = tol;
+  if (!moved) std::vector<double>().swap(shift_);
 }
 
 Sink::~Sink() {
@@ -277,7 +295,14 @@ void Sink::remap(const PresolveMap& map, double tol) {
   std::vector<int64_t> nnz;
   nnz.reserve(map.jred.size());
   for (size_t c = 0; c < map.jred.size(); ++c) if (map.jred[c] > 0) { ++nc; nnz.push_back(map.nnz[c]); }
-  remap(map.ired.data(), map.jred.data(), map.ref.data(), map.coef.data(), nr, nc, tol, nnz.data());
+  pm_ = &map;
+  try {
+    remap(map.ired.data(), map.jred.data(), map.ref.data(), map.coef.data(), nr, nc, tol, nnz.data());
+  } catch (...) {
+    pm_ = nullptr;
+    throw;
+  }
+  pm_ = nullptr;
 }
 
 int64_t write_mps(const std::string& file, const Sink& sink, const LpInput& lp, const std::string& name) {
@@ -305,7 +330,7 @@ int64_t write_mps(const std::string& file, const Sink& sink, const LpInput& lp, 
     double v = lp.obj_x[k];
     if (c < 0 || c >= lp.ncol_full) throw std::runtime_error("objective column outside the LP");
     if (map && map->jred[c] == 0) {
-      if (map->ref[c] == 0) continue;                 // a column fixed at zero
+      if (map->ref[c] == 0) continue;                 // a fixed column: its cost is a constant
       v *= map->coef[c]; c = map->ref[c] - 1;
     }
     int64_t cr = map ? map->jred[c] - 1 : c;
@@ -375,12 +400,13 @@ int64_t write_mps(const std::string& file, const Sink& sink, const LpInput& lp, 
     if (k != e.size()) throw std::runtime_error("bucket " + std::to_string(b) + " holds entries outside its column range");
   }
 
+  const std::vector<double>& shift = sink.row_shift();
   s += "RHS\n";
   {
     int64_t r = 0;
     for (int64_t rf = 0; rf < lp.nrow_full; ++rf) {
       if (map && map->ired[rf] == 0) continue;
-      double v = small(lp.rhs[rf]);
+      double v = small(shift.empty() ? lp.rhs[rf] : lp.rhs[rf] + shift[rf]);
       if (v != 0.0) { s += "    RHS  r"; s += std::to_string(r); s += "  "; fmt_num(v, s); s += '\n'; emit(); }
       ++r;
     }

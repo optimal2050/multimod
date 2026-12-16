@@ -11,6 +11,7 @@
 // instead of one scattered read per column.
 #pragma once
 #include <climits>
+#include <cstddef>
 #include <cstdint>
 #include <stdexcept>
 #include <vector>

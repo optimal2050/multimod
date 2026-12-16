@@ -4,6 +4,7 @@
 // recomputed exactly after each pass. The rows of one chunk are complete and
 // contiguous, so a chunk is examined on its own.
 #pragma once
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 

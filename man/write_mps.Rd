@@ -75,9 +75,13 @@ Defaults to \code{getOption("multimod.substitute")}.}
 
 \item{singletons}{Logical; with \code{stream = TRUE} and \code{presolve = TRUE}, a
 row left with a single entry is written as a bound on its column and
-dropped, and a column the bounds fix at zero is dropped with its entries.
-\code{\link[=read_mps_solution]{read_mps_solution()}} returns such a column as 0 and such a row with the
-activity its column gives it; the row has no dual. Defaults to
+dropped, and a column the bounds fix at one value is dropped, its entries
+moving to the right-hand sides and its cost to the objective's constant
+part. \code{\link[=read_mps_solution]{read_mps_solution()}} returns such a column at its value and such
+a row with its activity; the row's dual is the reduced cost its bound
+left on the column. The reduced cost of a column fixed at a value other
+than zero is rebuilt from its entries, kept beside the index tables
+(\verb{<base>_fixed}); a column fixed at zero has none. Defaults to
 \code{getOption("multimod.presolve_singletons", FALSE)}.}
 }
 \value{

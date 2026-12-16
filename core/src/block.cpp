@@ -1,8 +1,14 @@
 #include "multimod/block.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
+#include <map>
+#include <memory>
 #include <stdexcept>
+#include <string>
+#include <utility>
 
 #include "multimod/parallel.h"
 

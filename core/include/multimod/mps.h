@@ -3,6 +3,7 @@
 // end from one bucket at a time. Nothing of the matrix's size is held in
 // memory.
 #pragma once
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <string>
@@ -58,6 +59,13 @@ class Sink {
   int64_t bucket_begin(int b) const { return bounds_[b]; }
   int64_t bucket_end(int b) const { return bounds_[b + 1]; }
   const std::vector<int32_t>& row_counts() const { return counts_; }
+  // after remap(map): what the fixed columns moved to the right-hand side of
+  // each row of the full index (empty when nothing moved), and the entries
+  // of the columns that resolve to a nonzero fixed value, in the kept rows
+  // and the rows written as bounds: full-index row, the fixed column, the
+  // entry times the factor
+  const std::vector<double>& row_shift() const { return shift_; }
+  const std::vector<Entry>& fixed_entries() const { return fixed_; }
   std::string bucket_path(int b) const;
   // read one bucket back, sorted by (col, row), duplicates merged after remap()
   std::vector<Entry> read_bucket(int b) const;
@@ -84,6 +92,9 @@ class Sink {
   int64_t nrow_full_ = 0, ncol_full_ = 0;
   double tol_ = 0.0;
   bool merge_ = false;
+  const PresolveMap* pm_ = nullptr;
+  std::vector<double> shift_;
+  std::vector<Entry> fixed_;
   void push(int32_t r, int32_t c, double x);
   void open_files();
 };

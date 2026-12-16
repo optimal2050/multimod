@@ -6,8 +6,10 @@
 #include <cstdint>
 #include <functional>
 #include <limits>
+#include <map>
 #include <numeric>
 #include <stdexcept>
+#include <utility>
 #include <string>
 
 namespace multimod {
@@ -111,6 +113,9 @@ PresolveMap presolve_map(Scan& scan, const std::vector<uint8_t>& candidate, cons
   std::vector<uint8_t> elim_col(static_cast<size_t>(ncol), 0), dropped_row(static_cast<size_t>(nrow), 0);
   std::vector<int32_t> step_ref(static_cast<size_t>(ncol), 0);
   std::vector<double> step_coef(static_cast<size_t>(ncol), 1.0);
+  // what the fixed columns moved to the right-hand side of each row
+  std::vector<double> shift;
+  if (singles) shift.assign(static_cast<size_t>(nrow), 0.0);
 
   auto endpoints = [&](size_t t, int32_t& u, double& au, int32_t& v, double& av) {
     uint32_t a = rstart[t];
@@ -120,7 +125,27 @@ PresolveMap presolve_map(Scan& scan, const std::vector<uint8_t>& candidate, cons
     return (integer(x) ? 0 : 4) + ((cflag[x - 1] & ENDPOINT2) ? 0 : 2) + (nnz[x - 1] <= nnz[other - 1] ? 1 : 0);
   };
 
-  auto dbl = [&](size_t t) { return rlen[t] == 2 && rkind[t] == 1; };
+  // a doubleton needs a zero right-hand side, also after the fixed columns
+  auto dbl = [&](size_t t) {
+    return rlen[t] == 2 && rkind[t] == 1 && (!singles || std::fabs(shift[rid[t] - 1]) <= tol);
+  };
+  // a column whose bounds meet (within the tolerance the writer applies) is
+  // eliminated at that value
+  auto fix = [&](int32_t x, int pass) {
+    double lo = clo[x - 1], up = cup[x - 1];
+    if (!std::isfinite(lo) || !std::isfinite(up)) return false;
+    if (lo != up) {
+      if (std::fabs(lo - up) > 1e-9 * std::max({1.0, std::fabs(lo), std::fabs(up)})) return false;
+      lo = 0.5 * (lo + up);
+      clo[x - 1] = lo; cup[x - 1] = lo;
+    }
+    M.el_col.push_back(x); M.el_ref.push_back(0); M.el_coef.push_back(0.0); M.el_cst.push_back(lo);
+    M.el_pass.push_back(pass);
+    elim_col[x - 1] = 1;
+    cflag[x - 1] |= THIS_PASS;
+    step_ref[x - 1] = x; step_coef[x - 1] = 0.0;
+    return true;
+  };
 
   // the tracked rows after a pass: eliminated columns moved to their
   // reference and scaled (a column fixed at zero scales its entries to
@@ -137,6 +162,8 @@ PresolveMap presolve_map(Scan& scan, const std::vector<uint8_t>& candidate, cons
       for (int p = 0; p < len; ++p) {
         int32_t c = scol[a + p];
         if (cflag[c - 1] & THIS_PASS) {
+          // a fixed column's entry moves to the right-hand side
+          if (singles && step_ref[c - 1] == c) shift[rid[t] - 1] -= sx[a + p] * clo[c - 1];
           sx[a + p] *= step_coef[c - 1];
           scol[a + p] = step_ref[c - 1];
           remap = true;
@@ -174,11 +201,22 @@ PresolveMap presolve_map(Scan& scan, const std::vector<uint8_t>& candidate, cons
   };
 
   int passes = 0;
+  if (singles) {
+    // the columns the model's own bounds fix
+    int64_t n0 = 0;
+    for (int64_t c = 1; c <= ncol; ++c) {
+      if (!integer(static_cast<int32_t>(c)) && fix(static_cast<int32_t>(c), 0)) ++n0;
+    }
+    if (n0 > 0) {
+      if (log) log("fixed columns: " + std::to_string(n0) + " eliminated at their value");
+      recompute(n0);
+    }
+  }
   for (int pass = 1; pass <= max_pass; ++pass) {
     if (singles) {
       // a row with one live entry `a*x (=, <=, >=) b` is a bound on x: the
-      // bound is taken over and the row dropped. A column the bounds fix at
-      // zero is eliminated, and its entries leave the other rows.
+      // bound is taken over and the row dropped. A column the bounds fix is
+      // eliminated, and its entries leave the other rows.
       int64_t n_bnd = 0, n_fix = 0;
       for (size_t t = 0; t < nr; ++t) {
         if (rlen[t] != 1) continue;
@@ -188,7 +226,7 @@ PresolveMap presolve_map(Scan& scan, const std::vector<uint8_t>& candidate, cons
         if (integer(x) || std::fabs(ax) <= tol) continue;
         if (elim_col[x - 1] && !(cflag[x - 1] & THIS_PASS)) continue;
         int32_t r = rid[t];
-        double b = rhs[r - 1] / ax;
+        double b = (rhs[r - 1] + shift[r - 1]) / ax;
         int s = sense[r - 1];
         if (ax < 0 && s != 0) s = 3 - s;
         if (s == 0 || s == 2) clo[x - 1] = std::max(clo[x - 1], b);
@@ -198,18 +236,12 @@ PresolveMap presolve_map(Scan& scan, const std::vector<uint8_t>& candidate, cons
         rlen[t] = -1;
         nnz[x - 1] -= 1;
         ++n_bnd;
-        if (!elim_col[x - 1] && clo[x - 1] == 0.0 && cup[x - 1] == 0.0) {
-          M.el_col.push_back(x); M.el_ref.push_back(0); M.el_coef.push_back(0.0); M.el_pass.push_back(pass);
-          elim_col[x - 1] = 1;
-          cflag[x - 1] |= THIS_PASS;
-          step_ref[x - 1] = x; step_coef[x - 1] = 0.0;
-          ++n_fix;
-        }
+        if (!elim_col[x - 1] && fix(x, pass)) ++n_fix;
       }
       if (n_bnd > 0) {
         passes = pass;
         if (log) log("single-entry rows pass " + std::to_string(pass) + ": " + std::to_string(n_bnd) +
-                     " rows turned into bounds, " + std::to_string(n_fix) + " columns fixed at zero");
+                     " rows turned into bounds, " + std::to_string(n_fix) + " columns fixed");
       }
       if (n_fix > 0) { recompute(n_fix); continue; }
     }
@@ -278,7 +310,8 @@ PresolveMap presolve_map(Scan& scan, const std::vector<uint8_t>& candidate, cons
       double up_y = cf > 0 ? cup[x - 1] / cf : clo[x - 1] / cf;
       clo[y - 1] = std::max(clo[y - 1], lo_y);
       cup[y - 1] = std::min(cup[y - 1], up_y);
-      M.el_col.push_back(x); M.el_ref.push_back(y); M.el_coef.push_back(cf); M.el_pass.push_back(pass);
+      M.el_col.push_back(x); M.el_ref.push_back(y); M.el_coef.push_back(cf); M.el_cst.push_back(0.0);
+      M.el_pass.push_back(pass);
       elim_col[x - 1] = 1;
       cflag[x - 1] |= THIS_PASS;
       dropped_row[rid[t] - 1] = 1;
@@ -301,14 +334,30 @@ PresolveMap presolve_map(Scan& scan, const std::vector<uint8_t>& candidate, cons
   std::vector<int32_t> final_ref(static_cast<size_t>(ncol));
   std::iota(final_ref.begin(), final_ref.end(), 1);
   std::vector<double> final_coef(static_cast<size_t>(ncol), 1.0);
+  std::map<int32_t, std::pair<int32_t, double>> fx;
   for (size_t k = M.el_col.size(); k-- > 0;) {
     int32_t x = M.el_col[k], y = M.el_ref[k];
-    // a column fixed at zero has no reference, and neither has one that
-    // resolves to it
-    if (y == 0 || final_ref[y - 1] == 0) { final_ref[x - 1] = 0; final_coef[x - 1] = 0.0; continue; }
+    // a fixed column has no reference, and neither has one that resolves to
+    // it: its coefficient is the value
+    if (y == 0) {
+      final_ref[x - 1] = 0; final_coef[x - 1] = M.el_cst[k];
+      if (M.el_cst[k] != 0.0) fx[x] = std::make_pair(x, 1.0);
+      continue;
+    }
+    if (final_ref[y - 1] == 0) {
+      final_ref[x - 1] = 0; final_coef[x - 1] = M.el_coef[k] * final_coef[y - 1];
+      auto it = fx.find(y);
+      if (it != fx.end()) fx[x] = std::make_pair(it->second.first, M.el_coef[k] * it->second.second);
+      continue;
+    }
     final_ref[x - 1] = final_ref[y - 1];
     final_coef[x - 1] = M.el_coef[k] * final_coef[y - 1];
   }
+  for (const auto& kv : fx) {
+    M.fx_col.push_back(kv.first); M.fx_root.push_back(kv.second.first); M.fx_mult.push_back(kv.second.second);
+  }
+  M.bound_row.assign(static_cast<size_t>(nrow), 0);
+  for (int32_t r : M.rb_row) M.bound_row[r - 1] = 1;
   M.ref.assign(static_cast<size_t>(ncol), 0);
   M.coef.assign(static_cast<size_t>(ncol), 1.0);
   M.jred.assign(static_cast<size_t>(ncol), 0);

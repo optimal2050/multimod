@@ -108,6 +108,20 @@ extern "C" SEXP _multimod_mm_map_vectors(SEXP map) {
   END_CPP11
 }
 // mm_core.cpp
+list mm_map_resolve(sexp map, integers j);
+extern "C" SEXP _multimod_mm_map_resolve(SEXP map, SEXP j) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(mm_map_resolve(cpp11::as_cpp<cpp11::decay_t<sexp>>(map), cpp11::as_cpp<cpp11::decay_t<integers>>(j)));
+  END_CPP11
+}
+// mm_core.cpp
+list mm_sink_fixed(sexp sink);
+extern "C" SEXP _multimod_mm_sink_fixed(SEXP sink) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(mm_sink_fixed(cpp11::as_cpp<cpp11::decay_t<sexp>>(sink)));
+  END_CPP11
+}
+// mm_core.cpp
 void mm_sink_remap(sexp sink, sexp map, double tol);
 extern "C" SEXP _multimod_mm_sink_remap(SEXP sink, SEXP map, SEXP tol) {
   BEGIN_CPP11
@@ -177,6 +191,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_multimod_mm_block_trim",     (DL_FUNC) &_multimod_mm_block_trim,      2},
     {"_multimod_mm_exec_block",     (DL_FUNC) &_multimod_mm_exec_block,      2},
     {"_multimod_mm_map_positions",  (DL_FUNC) &_multimod_mm_map_positions,   2},
+    {"_multimod_mm_map_resolve",    (DL_FUNC) &_multimod_mm_map_resolve,     2},
     {"_multimod_mm_map_vectors",    (DL_FUNC) &_multimod_mm_map_vectors,     1},
     {"_multimod_mm_mps_write",      (DL_FUNC) &_multimod_mm_mps_write,      11},
     {"_multimod_mm_presolve_map",   (DL_FUNC) &_multimod_mm_presolve_map,   11},
@@ -186,6 +201,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_multimod_mm_scan_counts",    (DL_FUNC) &_multimod_mm_scan_counts,     1},
     {"_multimod_mm_scan_open",      (DL_FUNC) &_multimod_mm_scan_open,       5},
     {"_multimod_mm_sink_close",     (DL_FUNC) &_multimod_mm_sink_close,      1},
+    {"_multimod_mm_sink_fixed",     (DL_FUNC) &_multimod_mm_sink_fixed,      1},
     {"_multimod_mm_sink_map",       (DL_FUNC) &_multimod_mm_sink_map,        6},
     {"_multimod_mm_sink_open",      (DL_FUNC) &_multimod_mm_sink_open,       4},
     {"_multimod_mm_sink_remap",     (DL_FUNC) &_multimod_mm_sink_remap,      3},

@@ -56,6 +56,14 @@ mm_map_vectors <- function(map) {
   .Call(`_multimod_mm_map_vectors`, map)
 }
 
+mm_map_resolve <- function(map, j) {
+  .Call(`_multimod_mm_map_resolve`, map, j)
+}
+
+mm_sink_fixed <- function(sink) {
+  .Call(`_multimod_mm_sink_fixed`, sink)
+}
+
 mm_sink_remap <- function(sink, map, tol) {
   invisible(.Call(`_multimod_mm_sink_remap`, sink, map, tol))
 }

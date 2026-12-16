@@ -19,6 +19,16 @@
   Bounds equal within 1e-9 (relative), crossed or not, are written as one
   fixed value; a wider crossing stops the write.
 
+* `write_mps(singletons = TRUE)` also writes as a bound an inequality row
+  that a column fixed at zero leaves with one entry.
+
+* `write_mps(singletons = TRUE)` drops a column fixed at a value other than
+  zero as well, by its own bounds or by a single-entry row: its entries move
+  to the right-hand sides and its cost to the objective's constant part.
+  `read_mps_solution()` restores its value, the row activities and, from the
+  entries kept in `<base>_fixed`, its reduced cost and the dual of the row
+  that fixed it.
+
 * `write_mps(stream = TRUE)` writes `<base>_symbols.csv`: the parameters and
   mappings read, and the rows and columns built.
 * `write_mps(substitute = )` checks a sample of each definition against its
