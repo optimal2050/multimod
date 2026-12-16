@@ -51,7 +51,8 @@ struct PresolveMap {
 // entry becomes a bound on its column and is dropped, and a column the
 // bounds fix at one value is eliminated, its entries moving to the
 // right-hand sides; `candidate` then holds 1 for the rows a doubleton may
-// drop and 2 for the rows only a single entry may drop.
+// drop and 2 for the rows only a single entry may drop; 3 marks a row that
+// is dropped as it is: all its columns are fixed at values that meet it.
 PresolveMap presolve_map(Scan& scan, const std::vector<uint8_t>& candidate, const std::vector<uint8_t>& is_int,
                          const double* col_lo, const double* col_up, int max_pass, double tol, int threads,
                          const std::function<void(const std::string&)>& log,

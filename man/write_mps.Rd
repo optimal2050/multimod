@@ -82,7 +82,11 @@ part. \code{\link[=read_mps_solution]{read_mps_solution()}} returns such a colum
 a row with its activity; the row's dual is the reduced cost its bound
 left on the column. The reduced cost of a column fixed at a value other
 than zero is rebuilt from its entries, kept beside the index tables
-(\verb{<base>_fixed}); a column fixed at zero has none. Defaults to
+(\verb{<base>_fixed}); a column fixed at zero has none. A column that the
+rows leave one value is fixed the same way, in rows of any length:
+every column of a row whose terms can only meet it at their bounds, and
+the last free column of a row whose others are fixed. A row all of
+whose columns are fixed at values that meet it is dropped. Defaults to
 \code{getOption("multimod.presolve_singletons", FALSE)}.}
 
 \item{aggregate}{Logical; with \code{stream = TRUE} and \code{presolve = TRUE},

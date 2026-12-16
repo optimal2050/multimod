@@ -425,7 +425,11 @@ solve_highs <- function(model, lp = NULL, attach = TRUE, control = list(),
 #'   a row with its activity; the row's dual is the reduced cost its bound
 #'   left on the column. The reduced cost of a column fixed at a value other
 #'   than zero is rebuilt from its entries, kept beside the index tables
-#'   (`<base>_fixed`); a column fixed at zero has none. Defaults to
+#'   (`<base>_fixed`); a column fixed at zero has none. A column that the
+#'   rows leave one value is fixed the same way, in rows of any length:
+#'   every column of a row whose terms can only meet it at their bounds, and
+#'   the last free column of a row whose others are fixed. A row all of
+#'   whose columns are fixed at values that meet it is dropped. Defaults to
 #'   `getOption("multimod.presolve_singletons", FALSE)`.
 #' @param aggregate Logical; with `stream = TRUE` and `presolve = TRUE`,
 #'   columns whose entries are proportional to each other within a block of
@@ -754,11 +758,35 @@ write_mps <- function(model, file, index_dir = dirname(file), lp = NULL,
     gc(FALSE)
     .report_empty_rows(which(mm_scan_counts(scan)$row_counts == 0L), row_index, on_empty_row)
     vt <- if ("vtype" %in% names(col_index)) col_index[["vtype"]] else NULL
+    lo_use <- col_index$lo
+    up_use <- col_index$up
+    met <- NULL
+    if (isTRUE(singletons)) {
+      # columns the rows leave one value, in rows of any length
+      if (verbose) message(format(Sys.time(), "[%H:%M:%S] "), "fixing the columns the rows determine")
+      pr <- mm_propagate(
+        sink, sense_code, as.double(rhs), as.double(lo_use), as.double(up_use),
+        .mx_int_cols(vt, ncol_lp),
+        as.integer(getOption("multimod.propagate_passes", 10L)), ztol
+      )
+      if (pr$crossing > 0) {
+        warning("presolve: ", pr$crossing, " column(s) have an interval that a row contradicts; ",
+          "the LP may be infeasible.", call. = FALSE)
+      }
+      if (verbose) {
+        message(sprintf("  %.0f columns fixed in %d pass(es), %d rows met by fixed columns",
+                        pr$fixed, pr$passes, sum(pr$met)))
+      }
+      lo_use <- pr$lo
+      up_use <- pr$up
+      if (any(pr$met)) met <- pr$met
+      rm(pr)
+    }
     if (verbose) message(format(Sys.time(), "[%H:%M:%S] "), "composing the substitution")
-    pm <- .mx_presolve_map(scan, row_index$sense, rhs, col_index$lo, col_index$up, vt,
-      tol = ztol, verbose = verbose, singletons = singletons
+    pm <- .mx_presolve_map(scan, row_index$sense, rhs, lo_use, up_use, vt,
+      tol = ztol, verbose = verbose, singletons = singletons, met = met
     )
-    rm(scan)
+    rm(scan, met)
     gc(FALSE)
     map <- pm$map
     eliminated <- pm$eliminated

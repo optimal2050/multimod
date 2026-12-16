@@ -60,6 +60,10 @@ mm_map_resolve <- function(map, j) {
   .Call(`_multimod_mm_map_resolve`, map, j)
 }
 
+mm_propagate <- function(sink, sense, rhs, lo, up, is_int, max_pass, rel) {
+  .Call(`_multimod_mm_propagate`, sink, sense, rhs, lo, up, is_int, max_pass, rel)
+}
+
 mm_sink_fixed <- function(sink, rhs, rel) {
   .Call(`_multimod_mm_sink_fixed`, sink, rhs, rel)
 }

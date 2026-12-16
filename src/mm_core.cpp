@@ -24,6 +24,7 @@
 #include "multimod/block.h"
 #include "multimod/mps.h"
 #include "multimod/presolve.h"
+#include "multimod/propagate.h"
 #include "multimod/scan.h"
 
 using namespace cpp11;
@@ -327,9 +328,9 @@ std::vector<uint8_t> mask_of(sexp x) {
   R_xlen_t n = Rf_xlength(x);
   out.resize(static_cast<size_t>(n));
   if (TYPEOF(x) == INTSXP) {
-    // levels: 0, 1 or 2
+    // levels: 0, 1, 2 or 3
     const int* v = INTEGER(x);
-    for (R_xlen_t k = 0; k < n; ++k) out[k] = (v[k] == 1 || v[k] == 2) ? static_cast<uint8_t>(v[k]) : 0;
+    for (R_xlen_t k = 0; k < n; ++k) out[k] = (v[k] >= 1 && v[k] <= 3) ? static_cast<uint8_t>(v[k]) : 0;
     return out;
   }
   if (TYPEOF(x) != LGLSXP) stop("a logical or integer vector was expected");
@@ -451,6 +452,31 @@ list mm_map_resolve(sexp map, integers j) {
     }
   }
   return writable::list({"value"_nm = dbl_vector(value), "root"_nm = int_vector(root), "mult"_nm = dbl_vector(mult)});
+}
+
+// Columns the rows fix, by bound propagation over the spooled entries of a
+// closed, unmapped sink (multimod::propagate): the column bounds with the
+// fixed columns' closed, and the counts.
+[[cpp11::register]]
+list mm_propagate(sexp sink, integers sense, doubles rhs, doubles lo, doubles up, sexp is_int,
+                  int max_pass, double rel) {
+  external_pointer<multimod::Sink> p(sink);
+  R_xlen_t nrow = rhs.size(), ncol = lo.size();
+  if (sense.size() != nrow || up.size() != ncol) stop("propagate: lengths do not match");
+  std::vector<uint8_t> ints;
+  if (is_int != R_NilValue) {
+    if (Rf_xlength(is_int) != ncol) stop("propagate: is_int has the wrong length");
+    ints.resize(static_cast<size_t>(ncol));
+    for (R_xlen_t k = 0; k < ncol; ++k) ints[k] = LOGICAL(is_int)[k] == TRUE;
+  }
+  multimod::Propagation r = multimod::propagate(*p, nrow, ncol, INTEGER(sense), REAL(rhs), REAL(lo), REAL(up),
+                                                ints.empty() ? nullptr : ints.data(), max_pass, rel);
+  writable::logicals met(nrow);
+  for (R_xlen_t k = 0; k < nrow; ++k) met[k] = r.met[static_cast<size_t>(k)] ? TRUE : FALSE;
+  return writable::list({"lo"_nm = dbl_vector(r.col_lo), "up"_nm = dbl_vector(r.col_up), "met"_nm = met,
+                         "fixed"_nm = writable::doubles({static_cast<double>(r.fixed)}),
+                         "crossing"_nm = writable::doubles({static_cast<double>(r.crossing)}),
+                         "passes"_nm = writable::integers({r.passes})});
 }
 
 // after mm_sink_remap(): the right-hand side shift of every row (NULL when

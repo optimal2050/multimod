@@ -61,7 +61,7 @@ PresolveMap presolve_map(Scan& scan, const std::vector<uint8_t>& candidate, cons
       int32_t r = br[k];
       size_t e = k;
       while (e < ne && br[e] == r) ++e;
-      if (candidate.empty() || candidate[r - 1]) { n_entries += static_cast<int64_t>(e - k); ++n_rows; }
+      if (candidate.empty() || (candidate[r - 1] && candidate[r - 1] != 3)) { n_entries += static_cast<int64_t>(e - k); ++n_rows; }
       k = e;
     }
   }
@@ -83,7 +83,7 @@ PresolveMap presolve_map(Scan& scan, const std::vector<uint8_t>& candidate, cons
       int32_t r = br[k];
       size_t e = k;
       while (e < ne && br[e] == r) ++e;
-      if (candidate.empty() || candidate[r - 1]) {
+      if (candidate.empty() || (candidate[r - 1] && candidate[r - 1] != 3)) {
         if (e - k > 127) throw std::runtime_error("a tracked row has more than 127 entries");
         if (!rid.empty() && rid.back() > r) sorted = false;
         rstart.push_back(static_cast<uint32_t>(w));
@@ -111,6 +111,8 @@ PresolveMap presolve_map(Scan& scan, const std::vector<uint8_t>& candidate, cons
   std::vector<uint8_t> cflag(static_cast<size_t>(ncol), 0);
   std::vector<uint8_t> rflag(nr, 0);
   std::vector<uint8_t> elim_col(static_cast<size_t>(ncol), 0), dropped_row(static_cast<size_t>(nrow), 0);
+  // rows given as met by their fixed columns leave as they are
+  if (singles) for (size_t r = 0; r < candidate.size(); ++r) if (candidate[r] == 3) dropped_row[r] = 1;
   std::vector<int32_t> step_ref(static_cast<size_t>(ncol), 0);
   std::vector<double> step_coef(static_cast<size_t>(ncol), 1.0);
   // what the fixed columns moved to the right-hand side of each row

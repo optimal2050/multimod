@@ -219,14 +219,17 @@ lp_presolve <- function(lp, steps = "doubletons", max_pass = 50L,
 #' @noRd
 .mx_presolve_map <- function(scan, sense, rhs, col_lo, col_up, vtype = NULL,
                              max_pass = 50L, tol = 1e-12, verbose = FALSE, full = FALSE,
-                             singletons = FALSE) {
+                             singletons = FALSE, met = NULL) {
   ncol <- length(col_lo)
   int <- .mx_int_cols(vtype, ncol)
   cand <- sense == "==" & rhs == 0
   if (isTRUE(singletons)) {
     # every other tracked row can still be dropped as a single-entry row
+    kind <- ifelse(cand, 1L, 2L)
+    # rows whose fixed columns already meet them leave as they are
+    if (!is.null(met)) kind[met] <- 3L
     m <- mm_presolve_map(
-      scan, ifelse(cand, 1L, 2L), int, as.numeric(col_lo), as.numeric(col_up),
+      scan, kind, int, as.numeric(col_lo), as.numeric(col_up),
       as.integer(max_pass), as.numeric(tol), .mx_threads(), isTRUE(verbose),
       match(sense, c("==", "<=", ">=")) - 1L, as.numeric(rhs)
     )

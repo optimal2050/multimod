@@ -29,6 +29,10 @@
   entries kept in `<base>_fixed`, its reduced cost and the dual of the row
   that fixed it.
 
+* `write_mps(singletons = TRUE)` also fixes a column that the rows leave one
+  value, in rows of any length, and drops a row that its fixed columns
+  already meet.
+
 * A right-hand side that fixed columns leave as a rounding remainder is
   written as zero, so a row they empty is no longer reported as unsolvable.
 
