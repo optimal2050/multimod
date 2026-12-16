@@ -111,7 +111,8 @@ test_that("the Julia script reads, sets options, solves and writes", {
   expect_true(any(grepl('Highs_setDoubleOptionValue(h, "time_limit", 60)', j, fixed = TRUE)))
   expect_true(any(grepl('Highs_setBoolOptionValue(h, "run_crossover", 0)', j, fixed = TRUE)))
   expect_true(any(grepl('Highs_setIntOptionValue(h, "threads", 4)', j, fixed = TRUE)))
-  expect_true(any(grepl("^println\\(\"MMJULIA ", j)))
+  expect_true(any(grepl("res = string(\"MMJULIA ", j, fixed = TRUE)))
+  expect_true(any(grepl("println(io, res)", j, fixed = TRUE)))
   # the status is HiGHS' numeric code: functions beyond the C API's core differ
   # between HiGHS.jl versions
   expect_true("st = HiGHS.Highs_getModelStatus(h)" %in% j)
