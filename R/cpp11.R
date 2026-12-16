@@ -64,6 +64,10 @@ mm_sink_fixed <- function(sink) {
   .Call(`_multimod_mm_sink_fixed`, sink)
 }
 
+mm_sink_aggregate <- function(sink, block, min_len, tol) {
+  .Call(`_multimod_mm_sink_aggregate`, sink, block, min_len, tol)
+}
+
 mm_sink_remap <- function(sink, map, tol) {
   invisible(.Call(`_multimod_mm_sink_remap`, sink, map, tol))
 }

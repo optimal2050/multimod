@@ -15,7 +15,8 @@ write_mps(
   stream = FALSE,
   buckets = 64L,
   substitute = getOption("multimod.substitute"),
-  singletons = getOption("multimod.presolve_singletons", FALSE)
+  singletons = getOption("multimod.presolve_singletons", FALSE),
+  aggregate = getOption("multimod.presolve_aggregate", FALSE)
 )
 }
 \arguments{
@@ -83,6 +84,20 @@ left on the column. The reduced cost of a column fixed at a value other
 than zero is rebuilt from its entries, kept beside the index tables
 (\verb{<base>_fixed}); a column fixed at zero has none. Defaults to
 \code{getOption("multimod.presolve_singletons", FALSE)}.}
+
+\item{aggregate}{Logical; with \code{stream = TRUE} and \code{presolve = TRUE},
+columns whose entries are proportional to each other within a block of
+rows are written there on one new column, their weighted sum, which one
+new equality row defines. A block is the rows of an equation that share
+every index but the last. The capacities of several vintages of one
+plant, which enter every hour of a balance with the same profile, are
+the case it is meant for. The new columns and rows follow the LP's own in
+the file and are listed in \verb{<base>_aggregated}; \code{\link[=read_mps_solution]{read_mps_solution()}}
+leaves them out, and the values, duals and reduced costs of the LP's own
+rows and columns are unchanged. A column's entries in a block are
+compared when there are at least \code{getOption("multimod.aggregate_min", 8L)} of them, and count as proportional within the relative tolerance
+\code{getOption("multimod.aggregate_tol", 1e-12)}. Defaults to
+\code{getOption("multimod.presolve_aggregate", FALSE)}.}
 }
 \value{
 Invisibly, a list of the paths written (\code{mps}, \code{col_index},

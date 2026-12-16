@@ -467,6 +467,27 @@ list mm_sink_fixed(sexp sink) {
   return writable::list({"shift"_nm = shift, "row"_nm = int_vector(row), "col"_nm = int_vector(col), "x"_nm = dbl_vector(x)});
 }
 
+// Write proportional columns on their sum within each block of rows (see
+// Sink::aggregate). `block`: a block id per row of the sink, 0 for a row that
+// takes no part. Returns the members (group and column 1-based, factor), the
+// number of groups and the entries saved.
+[[cpp11::register]]
+list mm_sink_aggregate(sexp sink, integers block, int min_len, double tol) {
+  external_pointer<multimod::Sink> p(sink);
+  if (block.size() != p->nrow()) stop("block does not match the sink's rows");
+  multimod::Sink::Aggregate a;
+  try {
+    a = p->aggregate(INTEGER(block), min_len, tol);
+  } catch (const std::exception& e) {
+    stop("sink: %s", e.what());
+  }
+  std::vector<int> group(a.group.size()), col(a.col.size());
+  for (size_t k = 0; k < group.size(); ++k) { group[k] = a.group[k] + 1; col[k] = a.col[k] + 1; }
+  return writable::list({"group"_nm = int_vector(group), "col"_nm = int_vector(col), "factor"_nm = dbl_vector(a.factor),
+                         "groups"_nm = as_sexp(static_cast<double>(a.groups)),
+                         "removed"_nm = as_sexp(static_cast<double>(a.removed))});
+}
+
 // apply a composed map to the spooled entries
 [[cpp11::register]]
 void mm_sink_remap(sexp sink, sexp map, double tol) {

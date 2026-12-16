@@ -428,6 +428,15 @@ read_mps_solution <- function(sol, index_dir = NULL, col_index = NULL,
     row_index <- idx$row_index
   }
 
+  # columns and rows the writer appended to hold sums of proportional
+  # columns are not part of the model
+  if (!is.null(attr(col_index, "aggregated"))) {
+    sol$columns <- .own_entries(sol$columns, "c",
+      if ("jred" %in% names(col_index)) sum(!is.na(col_index$jred)) else nrow(col_index))
+    sol$rows <- .own_entries(sol$rows, "r",
+      if ("ired" %in% names(row_index)) sum(!is.na(row_index$ired)) else nrow(row_index))
+  }
+
   # The tables are rewrapped with their columns shared: a copy of each
   # would be the largest allocation of the decode. The index columns are
   # carried through, as the per-variable reshape needs i1..iN to rebuild
@@ -646,6 +655,25 @@ read_mps_solution <- function(sol, index_dir = NULL, col_index = NULL,
   out[ok] <- 0
   out[take] <- d[take] / k[take]
   list(dual = out, cleared = col[take])
+}
+
+#' The solution entries of the LP's own columns or rows
+#'
+#' @param tab `sol$columns` or `sol$rows`, with positional names.
+#' @param prefix `"c"` or `"r"`; `n` the number of the LP's own.
+#' @return `tab` without the entries at positions from `n` on.
+#' @keywords internal
+#' @noRd
+.own_entries <- function(tab, prefix, n) {
+  if (is.null(tab) || !nrow(tab)) {
+    return(tab)
+  }
+  pos <- .position_of(tab$name, prefix)
+  keep <- which(is.na(pos) | pos < n)
+  if (length(keep) == nrow(tab)) {
+    return(tab)
+  }
+  if (data.table::is.data.table(tab)) tab[keep] else tab[keep, , drop = FALSE]
 }
 
 #' The eliminated columns resolved through their chains
@@ -885,6 +913,8 @@ read_mps_solution <- function(sol, index_dir = NULL, col_index = NULL,
   if (!is.null(el)) {
     data.table::setattr(ci, "eliminated", data.table::as.data.table(el))
   }
+  ag <- .load_dataframe(file.path(index_dir, paste0(base, "_aggregated")), format)
+  if (!is.null(ag)) data.table::setattr(ci, "aggregated", data.table::as.data.table(ag))
   fx <- if ("jred" %in% names(ci)) .load_dataframe(file.path(index_dir, paste0(base, "_fixed")), format) else NULL
   if (!is.null(fx)) data.table::setattr(ci, "fixed", data.table::as.data.table(fx))
   # variables substituted at build time are rebuilt from their definitions

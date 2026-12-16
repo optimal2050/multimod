@@ -427,6 +427,20 @@ solve_highs <- function(model, lp = NULL, attach = TRUE, control = list(),
 #'   than zero is rebuilt from its entries, kept beside the index tables
 #'   (`<base>_fixed`); a column fixed at zero has none. Defaults to
 #'   `getOption("multimod.presolve_singletons", FALSE)`.
+#' @param aggregate Logical; with `stream = TRUE` and `presolve = TRUE`,
+#'   columns whose entries are proportional to each other within a block of
+#'   rows are written there on one new column, their weighted sum, which one
+#'   new equality row defines. A block is the rows of an equation that share
+#'   every index but the last. The capacities of several vintages of one
+#'   plant, which enter every hour of a balance with the same profile, are
+#'   the case it is meant for. The new columns and rows follow the LP's own in
+#'   the file and are listed in `<base>_aggregated`; [read_mps_solution()]
+#'   leaves them out, and the values, duals and reduced costs of the LP's own
+#'   rows and columns are unchanged. A column's entries in a block are
+#'   compared when there are at least `getOption("multimod.aggregate_min",
+#'   8L)` of them, and count as proportional within the relative tolerance
+#'   `getOption("multimod.aggregate_tol", 1e-12)`. Defaults to
+#'   `getOption("multimod.presolve_aggregate", FALSE)`.
 #'
 #' @return Invisibly, a list of the paths written (`mps`, `col_index`,
 #'   `row_index`) and the size of the matrix (`n_rows`, `n_cols`, `nnz`).
@@ -444,7 +458,8 @@ write_mps <- function(model, file, index_dir = dirname(file), lp = NULL,
                       presolve = getOption("multimod.presolve", FALSE),
                       stream = FALSE, buckets = 64L,
                       substitute = getOption("multimod.substitute"),
-                      singletons = getOption("multimod.presolve_singletons", FALSE)) {
+                      singletons = getOption("multimod.presolve_singletons", FALSE),
+                      aggregate = getOption("multimod.presolve_aggregate", FALSE)) {
   format <- match.arg(format)
   if (isTRUE(stream)) {
     if (!is.null(lp)) stop("write_mps(stream = TRUE) builds the matrix itself; `lp` cannot be given.")
@@ -452,7 +467,8 @@ write_mps <- function(model, file, index_dir = dirname(file), lp = NULL,
       index_dir = index_dir, format = format,
       buckets = buckets, presolve = isTRUE(presolve),
       verbose = verbose, substitute = substitute,
-      singletons = isTRUE(presolve) && isTRUE(singletons)
+      singletons = isTRUE(presolve) && isTRUE(singletons),
+      aggregate = isTRUE(presolve) && isTRUE(aggregate)
     ))
   }
   if (length(substitute)) stop("write_mps(): `substitute` needs `stream = TRUE`.", call. = FALSE)
@@ -502,7 +518,8 @@ write_mps <- function(model, file, index_dir = dirname(file), lp = NULL,
 #' @keywords internal
 #' @noRd
 .write_index_tables <- function(col_index, row_index, eliminated, index_dir, base, format,
-                                keep_subst = FALSE, objective = NULL, fixed = NULL) {
+                                keep_subst = FALSE, objective = NULL, fixed = NULL,
+                                aggregated = NULL) {
   # the decoder rebuilds substituted variables from this directory; a stale
   # one from an earlier run must not survive a run without substitution
   if (!keep_subst) unlink(file.path(index_dir, paste0(base, "_subst")), recursive = TRUE)
@@ -573,6 +590,13 @@ write_mps <- function(model, file, index_dir = dirname(file), lp = NULL,
   if (!is.null(fixed) && nrow(fixed)) {
     .save_dataframe(data.table::setDF(data.table::copy(fixed)), fixed_path, format = format)
   }
+  # the columns written on a sum: the file then holds one more column and row
+  # per group, which the decoder leaves out
+  agg_path <- file.path(index_dir, paste0(base, "_aggregated"))
+  unlink(paste0(agg_path, c("", ".parquet", ".arrow", ".feather", ".ipc", ".csv")))
+  if (!is.null(aggregated) && nrow(aggregated)) {
+    .save_dataframe(data.table::setDF(data.table::copy(aggregated)), agg_path, format = format)
+  }
   # dim_names rides along inside parquet/Arrow IPC but is lost by CSV, so write it
   # explicitly too - otherwise a csv bundle cannot be mapped back to symbols
   .write_dim_names(attr(col_index, "dim_names"), index_dir, base)
@@ -613,7 +637,7 @@ write_mps <- function(model, file, index_dir = dirname(file), lp = NULL,
                            on_duplicate = c("error", "last", "first"),
                            on_empty_row = c("user_constraints", "all", "warn", "ignore"),
                            chunk_rows = 1000000L, substitute = NULL,
-                           singletons = FALSE) {
+                           singletons = FALSE, aggregate = FALSE) {
   on_duplicate <- match.arg(on_duplicate)
   on_empty_row <- match.arg(on_empty_row)
   t0 <- Sys.time()
@@ -703,6 +727,7 @@ write_mps <- function(model, file, index_dir = dirname(file), lp = NULL,
   map <- NULL
   shift <- NULL
   fixed <- NULL
+  aggregated <- NULL
 
   if (isTRUE(presolve)) {
     # one build: the entries are spooled raw to the sink while the scan
@@ -760,6 +785,28 @@ write_mps <- function(model, file, index_dir = dirname(file), lp = NULL,
     }
     nrow_out <- sum(!is.na(mm_map_positions(map, "row")))
     ncol_out <- sum(!is.na(mm_map_positions(map, "col")))
+    if (isTRUE(aggregate)) {
+      if (verbose) message(format(Sys.time(), "[%H:%M:%S] "), "writing proportional columns on their sums")
+      ag <- mm_sink_aggregate(
+        sink, .mx_row_blocks(row_index, mm_map_positions(map, "row")),
+        as.integer(getOption("multimod.aggregate_min", 8L)),
+        as.numeric(getOption("multimod.aggregate_tol", 1e-12))
+      )
+      if (ag$groups > 0) {
+        # the members by their column of the full index
+        kept <- which(!is.na(mm_map_positions(map, "col")))
+        aggregated <- data.table::data.table(group = ag$group, col = kept[ag$col], factor = ag$factor)
+        rm(kept)
+        nrow_out <- nrow_out + ag$groups
+        ncol_out <- ncol_out + ag$groups
+      }
+      if (verbose) {
+        message(sprintf(
+          "  %d groups of %d columns, %.0f entries fewer", as.integer(ag$groups), length(ag$col), ag$removed
+        ))
+      }
+      rm(ag)
+    }
   } else {
     sink <- mm_sink_open(parts, as.integer(buckets), nrow_lp, ncol_lp)
     tr <- build(sink)
@@ -809,7 +856,7 @@ write_mps <- function(model, file, index_dir = dirname(file), lp = NULL,
       sense = if (obj_sym$maximum) "max" else "min",
       offset = ob$offset, flattened = flattened
     ),
-    fixed = fixed
+    fixed = fixed, aggregated = aggregated
   )
   # what the build read, for telling two matrices of one scenario apart
   if (!is.null(symbols)) {

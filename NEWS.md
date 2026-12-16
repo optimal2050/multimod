@@ -29,6 +29,12 @@
   entries kept in `<base>_fixed`, its reduced cost and the dual of the row
   that fixed it.
 
+* `write_mps()` gains `aggregate`: with `stream = TRUE` and `presolve = TRUE`,
+  columns that are proportional to each other within a block of rows (the
+  rows of an equation that share every index but the last) are written there
+  on one new column, their weighted sum. `read_mps_solution()` leaves the new
+  columns and rows out; values, duals and reduced costs are unchanged.
+
 * `write_mps(stream = TRUE)` writes `<base>_symbols.csv`: the parameters and
   mappings read, and the rows and columns built.
 * `write_mps(substitute = )` checks a sample of each definition against its

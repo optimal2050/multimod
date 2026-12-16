@@ -262,6 +262,30 @@ lp_presolve <- function(lp, steps = "doubletons", max_pass = 50L,
   out
 }
 
+#' The block of each row of the reduced LP
+#'
+#' A block is the rows of one equation that share every index but the last
+#' one in use: the rows over which one column usually repeats a profile.
+#' @param row_index The row index, full.
+#' @param ired Reduced position of each row (`NA` when dropped).
+#' @return An integer per row of the reduced LP, from 1.
+#' @keywords internal
+#' @noRd
+.mx_row_blocks <- function(row_index, ired) {
+  kept <- which(!is.na(ired))
+  ic <- grep("^i[0-9]+$", names(row_index), value = TRUE)
+  d <- data.table::setDT(lapply(c("symbol", ic), function(cl) row_index[[cl]][kept]))
+  data.table::setnames(d, c("symbol", ic))
+  # the last index in use is left out of the key
+  last <- integer(nrow(d))
+  for (k in seq_along(ic)) last[!is.na(d[[ic[k]]])] <- k
+  for (k in seq_along(ic)) data.table::set(d, i = which(last == k), j = ic[k], value = NA)
+  rm(last)
+  out <- integer(length(kept))
+  out[ired[kept]] <- data.table::frankv(d, cols = c("symbol", ic), ties.method = "dense", na.last = TRUE)
+  out
+}
+
 #' Which columns are integer, from the index table's `vtype`
 #' @keywords internal
 #' @noRd

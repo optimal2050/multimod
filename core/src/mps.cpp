@@ -112,23 +112,7 @@ void Sink::remap(const int* ired, const int* jred, const int* ref, const double*
   }
   int old_buckets = buckets_;
   nrow_ = nrow_red; ncol_ = ncol_red;
-  if (col_nnz) {
-    // cut at equal entry counts: a boundary moves on once the bucket holds
-    // its share, so a bucket holds at least one column
-    int64_t total = 0;
-    for (int64_t c = 0; c < ncol_; ++c) total += col_nnz[c];
-    int64_t share = total / buckets_ + 1;
-    bounds_.assign(buckets_ + 1, ncol_);
-    bounds_[0] = 0;
-    int b = 1;
-    int64_t acc = 0;
-    for (int64_t c = 0; c < ncol_ && b < buckets_; ++c) {
-      acc += col_nnz[c];
-      if (acc >= share) { bounds_[b++] = c + 1; acc = 0; }
-    }
-  } else {
-    uniform_bounds();
-  }
+  if (col_nnz) cut_bounds(col_nnz); else uniform_bounds();
   counts_.assign(static_cast<size_t>(nrow_), 0);
   nnz_ = 0;
   closed_ = false;
@@ -177,6 +161,22 @@ void Sink::remap(const int* ired, const int* jred, const int* ref, const double*
   merge_ = true;
   tol_ = tol;
   if (!moved) std::vector<double>().swap(shift_);
+}
+
+// Bucket boundaries cut at equal entry counts: a boundary moves on once the
+// bucket holds its share, so a bucket holds at least one column.
+void Sink::cut_bounds(const int64_t* col_nnz) {
+  int64_t total = 0;
+  for (int64_t c = 0; c < ncol_; ++c) total += col_nnz[c];
+  int64_t share = total / buckets_ + 1;
+  bounds_.assign(buckets_ + 1, ncol_);
+  bounds_[0] = 0;
+  int b = 1;
+  int64_t acc = 0;
+  for (int64_t c = 0; c < ncol_ && b < buckets_; ++c) {
+    acc += col_nnz[c];
+    if (acc >= share) { bounds_[b++] = c + 1; acc = 0; }
+  }
 }
 
 Sink::~Sink() {
@@ -257,21 +257,29 @@ void Sink::close() {
   closed_ = true;
 }
 
-std::vector<Entry> Sink::read_bucket_raw(int b) const {
+namespace {
+
+std::vector<Entry> read_entries(const std::string& path) {
   std::vector<Entry> v;
-  FILE* f = std::fopen(bucket_path(b).c_str(), "rb");
-  if (!f) throw std::runtime_error("cannot read bucket file " + bucket_path(b));
-  v.resize(static_cast<size_t>(file_bytes(bucket_path(b)) / sizeof(Entry)));
+  FILE* f = std::fopen(path.c_str(), "rb");
+  if (!f) throw std::runtime_error("cannot read bucket file " + path);
+  v.resize(static_cast<size_t>(file_bytes(path) / sizeof(Entry)));
   if (!v.empty() && std::fread(v.data(), sizeof(Entry), v.size(), f) != v.size()) {
     std::fclose(f);
-    throw std::runtime_error("short read on " + bucket_path(b));
+    throw std::runtime_error("short read on " + path);
   }
   std::fclose(f);
   return v;
 }
 
-std::vector<Entry> Sink::read_bucket(int b) const {
-  std::vector<Entry> v = read_bucket_raw(b);
+}  // namespace
+
+std::vector<Entry> Sink::read_bucket_raw(int b) const { return read_entries(bucket_path(b)); }
+
+std::vector<Entry> Sink::read_bucket(int b) const { return read_file(bucket_path(b)); }
+
+std::vector<Entry> Sink::read_file(const std::string& path) const {
+  std::vector<Entry> v = read_entries(path);
   std::sort(v.begin(), v.end(), [](const Entry& a, const Entry& c) {
     return a.col < c.col || (a.col == c.col && a.row < c.row);
   });
@@ -287,6 +295,210 @@ std::vector<Entry> Sink::read_bucket(int b) const {
   }
   v.resize(w);
   return v;
+}
+
+namespace {
+
+const int kSamples = 8;
+
+// A column's entries in one block of rows, as pass 1 keeps it
+struct Segment {
+  int32_t col, block, len;
+  uint64_t rows;              // hash of the row ids
+  double s[kSamples];         // entries at spread positions, over the first
+  int32_t group;              // -1: none
+};
+
+uint64_t mix(uint64_t h, uint64_t v) {
+  h ^= v + 0x9e3779b97f4a7c15ULL + (h << 6) + (h >> 2);
+  return h;
+}
+
+// The runs of one column's entries (ascending rows) by block, in block
+// order: `idx` receives the entry positions, `cut` the run boundaries.
+void block_runs(const std::vector<Entry>& v, size_t k0, size_t k1, const int32_t* block,
+                std::vector<uint32_t>& idx, std::vector<uint32_t>& cut) {
+  idx.resize(k1 - k0);
+  for (size_t k = k0; k < k1; ++k) idx[k - k0] = static_cast<uint32_t>(k);
+  std::stable_sort(idx.begin(), idx.end(), [&](uint32_t a, uint32_t b) { return block[v[a].row] < block[v[b].row]; });
+  cut.clear();
+  cut.push_back(0);
+  for (size_t p = 1; p < idx.size(); ++p) {
+    if (block[v[idx[p]].row] != block[v[idx[p - 1]].row]) cut.push_back(static_cast<uint32_t>(p));
+  }
+  cut.push_back(static_cast<uint32_t>(idx.size()));
+}
+
+}  // namespace
+
+Sink::Aggregate Sink::aggregate(const int32_t* block, int min_len, double tol) {
+  if (!closed_) throw std::runtime_error("close the sink before aggregating it");
+  if (extra_ > 0) throw std::runtime_error("the sink is aggregated already");
+  if (min_len < 2) min_len = 2;
+  Aggregate out;
+  const int64_t nrow0 = nrow_, ncol0 = ncol_;
+
+  // pass 1: the segments long enough to compare, and the entry counts
+  std::vector<Segment> segs;
+  std::vector<int64_t> col_nnz(static_cast<size_t>(ncol0), 0);
+  std::vector<uint32_t> idx, cut;
+  for (int b = 0; b < buckets_; ++b) {
+    std::vector<Entry> v = read_bucket(b);
+    for (size_t k0 = 0; k0 < v.size();) {
+      size_t k1 = k0;
+      while (k1 < v.size() && v[k1].col == v[k0].col) ++k1;
+      col_nnz[v[k0].col] = static_cast<int64_t>(k1 - k0);
+      if (k1 - k0 >= static_cast<size_t>(min_len)) {
+        block_runs(v, k0, k1, block, idx, cut);
+        for (size_t r = 0; r + 1 < cut.size(); ++r) {
+          uint32_t a = cut[r], z = cut[r + 1];
+          int32_t blk = block[v[idx[a]].row];
+          if (blk <= 0 || z - a < static_cast<uint32_t>(min_len)) continue;
+          Segment s;
+          s.col = v[k0].col; s.block = blk; s.len = static_cast<int32_t>(z - a); s.group = -1;
+          uint64_t h = 1469598103934665603ULL;
+          for (uint32_t p = a; p < z; ++p) h = mix(h, static_cast<uint64_t>(v[idx[p]].row));
+          s.rows = h;
+          double x0 = v[idx[a]].x;
+          for (int q = 0; q < kSamples; ++q) {
+            uint32_t p = a + static_cast<uint32_t>((static_cast<uint64_t>(q) * (z - a - 1)) / (kSamples - 1));
+            s.s[q] = v[idx[p]].x / x0;
+          }
+          segs.push_back(s);
+        }
+      }
+      k0 = k1;
+    }
+  }
+
+  // candidate groups: the segments of one block over the same rows whose
+  // sampled entries agree; the entries are compared one by one in pass 2
+  std::sort(segs.begin(), segs.end(), [](const Segment& a, const Segment& b) {
+    if (a.block != b.block) return a.block < b.block;
+    if (a.len != b.len) return a.len < b.len;
+    if (a.rows != b.rows) return a.rows < b.rows;
+    return a.col < b.col;
+  });
+  int32_t ngroup = 0;
+  for (size_t a = 0; a < segs.size();) {
+    size_t z = a;
+    while (z < segs.size() && segs[z].block == segs[a].block && segs[z].len == segs[a].len && segs[z].rows == segs[a].rows) ++z;
+    std::vector<size_t> rep;          // the first segment of each cluster
+    std::vector<int32_t> size;
+    std::vector<int32_t> of(z - a, -1);
+    for (size_t k = a; k < z; ++k) {
+      for (size_t c = 0; c < rep.size(); ++c) {
+        bool same = true;
+        for (int q = 0; q < kSamples && same; ++q) {
+          double u = segs[rep[c]].s[q], w = segs[k].s[q];
+          same = std::fabs(u - w) <= 1e-9 * std::max(1.0, std::fabs(u));
+        }
+        if (same) { of[k - a] = static_cast<int32_t>(c); ++size[c]; break; }
+      }
+      if (of[k - a] < 0) { of[k - a] = static_cast<int32_t>(rep.size()); rep.push_back(k); size.push_back(1); }
+    }
+    std::vector<int32_t> gid(rep.size(), -1);
+    for (size_t c = 0; c < rep.size(); ++c) {
+      // worth it when the entries dropped outnumber the ones the row adds
+      int64_t g = size[c], len = segs[a].len;
+      if (g >= 2 && (g - 1) * len > g + 1) gid[c] = ngroup++;
+    }
+    for (size_t k = a; k < z; ++k) segs[k].group = gid[of[k - a]];
+    a = z;
+  }
+  if (ngroup == 0) return out;
+  segs.erase(std::remove_if(segs.begin(), segs.end(), [](const Segment& s) { return s.group < 0; }), segs.end());
+  std::sort(segs.begin(), segs.end(), [](const Segment& a, const Segment& b) {
+    return a.col < b.col || (a.col == b.col && a.block < b.block);
+  });
+  // the first member of a group in column order carries its entries to z
+  std::vector<int32_t> first(static_cast<size_t>(ngroup), -1);
+  for (const Segment& s : segs) if (first[s.group] < 0) first[s.group] = s.col;
+
+  // the entry counts of the aggregated LP, for the bucket boundaries
+  col_nnz.resize(static_cast<size_t>(ncol0 + ngroup), 0);
+  for (const Segment& s : segs) {
+    col_nnz[s.col] -= s.len - 1;
+    if (first[s.group] == s.col) col_nnz[ncol0 + s.group] = s.len + 1;
+  }
+
+  // pass 2: the raw buckets move aside and the aggregated LP is spooled
+  std::vector<std::string> raw(buckets_);
+  for (int b = 0; b < buckets_; ++b) {
+    raw[b] = bucket_path(b) + ".raw";
+    std::remove(raw[b].c_str());
+    if (std::rename(bucket_path(b).c_str(), raw[b].c_str()) != 0) throw std::runtime_error("cannot rename " + bucket_path(b));
+  }
+  int64_t before = nnz_;
+  nrow_ = nrow0 + ngroup; ncol_ = ncol0 + ngroup;
+  cut_bounds(col_nnz.data());
+  std::vector<int64_t>().swap(col_nnz);
+  counts_.assign(static_cast<size_t>(nrow_), 0);
+  nnz_ = 0;
+  closed_ = false;
+  open_files();
+  std::vector<std::vector<int32_t>> ref_row(static_cast<size_t>(ngroup));
+  std::vector<std::vector<double>> ref_x(static_cast<size_t>(ngroup));
+  std::vector<std::vector<int32_t>> mem_col(static_cast<size_t>(ngroup));
+  std::vector<std::vector<double>> mem_f(static_cast<size_t>(ngroup));
+  for (int b = 0; b < buckets_; ++b) {
+    std::vector<Entry> v = read_file(raw[b]);
+    std::remove(raw[b].c_str());
+    for (size_t k0 = 0; k0 < v.size();) {
+      size_t k1 = k0;
+      while (k1 < v.size() && v[k1].col == v[k0].col) ++k1;
+      int32_t c = v[k0].col;
+      auto lo = std::lower_bound(segs.begin(), segs.end(), c, [](const Segment& s, int32_t col) { return s.col < col; });
+      if (lo == segs.end() || lo->col != c) {
+        for (size_t k = k0; k < k1; ++k) push(v[k].row, c, v[k].x);
+        k0 = k1;
+        continue;
+      }
+      block_runs(v, k0, k1, block, idx, cut);
+      for (size_t r = 0; r + 1 < cut.size(); ++r) {
+        uint32_t a = cut[r], z = cut[r + 1];
+        int32_t blk = block[v[idx[a]].row];
+        auto it = lo;
+        while (it != segs.end() && it->col == c && it->block < blk) ++it;
+        bool grouped = it != segs.end() && it->col == c && it->block == blk && it->len == static_cast<int32_t>(z - a);
+        int32_t g = grouped ? it->group : -1;
+        if (grouped && first[g] == c) {
+          ref_row[g].resize(z - a); ref_x[g].resize(z - a);
+          for (uint32_t p = a; p < z; ++p) {
+            ref_row[g][p - a] = v[idx[p]].row; ref_x[g][p - a] = v[idx[p]].x;
+            push(v[idx[p]].row, static_cast<int32_t>(ncol0 + g), v[idx[p]].x);
+          }
+          mem_col[g].push_back(c); mem_f[g].push_back(1.0);
+          continue;
+        }
+        bool same = grouped && ref_row[g].size() == z - a;
+        double f = same ? v[idx[a]].x / ref_x[g][0] : 0.0;
+        for (uint32_t p = a; p < z && same; ++p) {
+          double x = v[idx[p]].x;
+          same = v[idx[p]].row == ref_row[g][p - a] && std::fabs(x - f * ref_x[g][p - a]) <= tol * std::fabs(x);
+        }
+        if (same) {
+          mem_col[g].push_back(c); mem_f[g].push_back(f);
+        } else {
+          for (uint32_t p = a; p < z; ++p) push(v[idx[p]].row, c, v[idx[p]].x);
+        }
+      }
+      k0 = k1;
+    }
+  }
+  // the rows that define the new columns: z - sum of factor * member = 0
+  for (int32_t g = 0; g < ngroup; ++g) {
+    push(static_cast<int32_t>(nrow0 + g), static_cast<int32_t>(ncol0 + g), 1.0);
+    for (size_t k = 0; k < mem_col[g].size(); ++k) {
+      push(static_cast<int32_t>(nrow0 + g), mem_col[g][k], -mem_f[g][k]);
+      out.group.push_back(g); out.col.push_back(mem_col[g][k]); out.factor.push_back(mem_f[g][k]);
+    }
+  }
+  close();
+  extra_ = ngroup;
+  out.groups = ngroup;
+  out.removed = before - nnz_;
+  return out;
 }
 
 void Sink::remap(const PresolveMap& map, double tol) {
@@ -308,7 +520,9 @@ void Sink::remap(const PresolveMap& map, double tol) {
 int64_t write_mps(const std::string& file, const Sink& sink, const LpInput& lp, const std::string& name) {
   if (!sink.closed()) throw std::runtime_error("close the sink before writing the MPS");
   const PresolveMap* map = lp.map;
-  int64_t nrow = sink.nrow(), ncol = sink.ncol();
+  // the LP's own rows and columns; the appended ones follow
+  const int64_t extra = sink.extra();
+  int64_t nrow = sink.nrow() - extra, ncol = sink.ncol() - extra;
   if (map) {
     if (static_cast<int64_t>(map->ired.size()) != lp.nrow_full || static_cast<int64_t>(map->jred.size()) != lp.ncol_full)
       throw std::runtime_error("the map does not match the LP dimensions");
@@ -370,6 +584,7 @@ int64_t write_mps(const std::string& file, const Sink& sink, const LpInput& lp, 
       ++r;
       emit();
     }
+    for (int64_t g = 0; g < extra; ++g) { s += " E  r"; s += std::to_string(nrow + g); s += '\n'; emit(); }
   }
 
   // columns: objective entry, then the matrix entries in row order; a column
@@ -384,7 +599,7 @@ int64_t write_mps(const std::string& file, const Sink& sink, const LpInput& lp, 
     for (int64_t c = c0; c < c1; ++c) {
       std::string cname = "c" + std::to_string(c);
       bool any = false;
-      if (obj[c] != 0.0) {
+      if (c < ncol && obj[c] != 0.0) {
         s += "    "; s += cname; s += "  Obj  "; fmt_num(obj[c], s); s += '\n';
         any = true;
       }
@@ -447,6 +662,7 @@ int64_t write_mps(const std::string& file, const Sink& sink, const LpInput& lp, 
     if (!is_inf(up)) { s += " UP BND  " + cn + "  "; fmt_num(up, s); s += '\n'; }
     emit();
   }
+  for (int64_t g = 0; g < extra; ++g) { s += " FR BND  c" + std::to_string(ncol + g) + "\n"; emit(); }
   s += "ENDATA\n";
   std::fwrite(s.data(), 1, s.size(), out);
   std::fclose(out);

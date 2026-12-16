@@ -66,6 +66,25 @@ class Sink {
   // entry times the factor
   const std::vector<double>& row_shift() const { return shift_; }
   const std::vector<Entry>& fixed_entries() const { return fixed_; }
+  // Columns whose entries within a block of rows are proportional to each
+  // other are written there on one new column: z = sum of factor * member,
+  // stated by one new equality row, with the block's entries of the first
+  // member moved to z and those of the others dropped. `block` gives a block
+  // id per row (0: the row takes no part); a column's entries in a block are
+  // compared when there are at least `min_len` of them, and count as
+  // proportional within the relative tolerance `tol`. The new columns and
+  // rows follow the LP's own; the sink's dimensions include them. For a
+  // closed sink holding one entry per (row, column) after merging.
+  struct Aggregate {
+    // per member: its group (0-based), its column (0-based), its factor
+    std::vector<int32_t> group, col;
+    std::vector<double> factor;
+    int64_t groups = 0;    // new columns and rows
+    int64_t removed = 0;   // entries dropped, net of the ones added
+  };
+  Aggregate aggregate(const int32_t* block, int min_len, double tol);
+  // the number of columns (and rows) aggregate() appended
+  int64_t extra() const { return extra_; }
   std::string bucket_path(int b) const;
   // read one bucket back, sorted by (col, row), duplicates merged after remap()
   std::vector<Entry> read_bucket(int b) const;
@@ -93,6 +112,9 @@ class Sink {
   double tol_ = 0.0;
   bool merge_ = false;
   const PresolveMap* pm_ = nullptr;
+  int64_t extra_ = 0;
+  void cut_bounds(const int64_t* col_nnz);
+  std::vector<Entry> read_file(const std::string& path) const;
   std::vector<double> shift_;
   std::vector<Entry> fixed_;
   void push(int32_t r, int32_t c, double x);
@@ -115,8 +137,10 @@ struct LpInput {
 };
 
 // Write the LP whose entries the sink holds as a free-format MPS file with
-// positional names c<j> and r<i>, every column present. Returns the number
-// of matrix entries written.
+// positional names c<j> and r<i>, every column present. The columns and rows
+// aggregate() appended are written after the LP's own, the columns free, the
+// rows equalities with a zero right-hand side. Returns the number of matrix
+// entries written.
 int64_t write_mps(const std::string& file, const Sink& sink, const LpInput& lp,
                   const std::string& name = "model");
 
