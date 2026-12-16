@@ -29,6 +29,9 @@
   entries kept in `<base>_fixed`, its reduced cost and the dual of the row
   that fixed it.
 
+* A right-hand side that fixed columns leave as a rounding remainder is
+  written as zero, so a row they empty is no longer reported as unsolvable.
+
 * `write_mps()` gains `aggregate`: with `stream = TRUE` and `presolve = TRUE`,
   columns that are proportional to each other within a block of rows (the
   rows of an equation that share every index but the last) are written there

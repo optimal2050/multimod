@@ -119,7 +119,10 @@ void Sink::remap(const int* ired, const int* jred, const int* ref, const double*
   open_files();
   std::vector<Entry> v;
   bool moved = false;
-  if (pm_) shift_.assign(static_cast<size_t>(nrow_full), 0.0);
+  if (pm_) {
+    shift_.assign(static_cast<size_t>(nrow_full), 0.0);
+    shift_mag_.assign(static_cast<size_t>(nrow_full), 0.0);
+  }
   for (int b = 0; b < old_buckets; ++b) {
     FILE* f = std::fopen(raw[b].c_str(), "rb");
     if (!f) throw std::runtime_error("cannot read " + raw[b]);
@@ -138,6 +141,7 @@ void Sink::remap(const int* ired, const int* jred, const int* ref, const double*
       if (jred[c] == 0 && ref[c] == 0) {              // resolves to a fixed value
         if (pm_ && coef[c] != 0.0) {
           shift_[e.row] -= x * coef[c];
+          shift_mag_[e.row] += std::fabs(x * coef[c]);
           moved = true;
           if (ired[e.row] != 0 || pm_->bound_row[e.row]) {
             auto it = std::lower_bound(pm_->fx_col.begin(), pm_->fx_col.end(), c + 1);
@@ -160,7 +164,24 @@ void Sink::remap(const int* ired, const int* jred, const int* ref, const double*
   close();
   merge_ = true;
   tol_ = tol;
-  if (!moved) std::vector<double>().swap(shift_);
+  if (!moved) {
+    std::vector<double>().swap(shift_);
+    std::vector<double>().swap(shift_mag_);
+  }
+}
+
+int64_t Sink::settle_shift(const double* rhs, int64_t n, double rel) {
+  if (shift_.empty() || static_cast<int64_t>(shift_.size()) != n) return 0;
+  int64_t settled = 0;
+  for (int64_t r = 0; r < n; ++r) {
+    if (shift_mag_[r] == 0.0) continue;
+    double v = rhs[r] + shift_[r];
+    if (v != 0.0 && std::fabs(v) < rel * (std::fabs(rhs[r]) + shift_mag_[r])) {
+      shift_[r] = -rhs[r];
+      ++settled;
+    }
+  }
+  return settled;
 }
 
 // Bucket boundaries cut at equal entry counts: a boundary moves on once the

@@ -115,10 +115,10 @@ extern "C" SEXP _multimod_mm_map_resolve(SEXP map, SEXP j) {
   END_CPP11
 }
 // mm_core.cpp
-list mm_sink_fixed(sexp sink);
-extern "C" SEXP _multimod_mm_sink_fixed(SEXP sink) {
+list mm_sink_fixed(sexp sink, doubles rhs, double rel);
+extern "C" SEXP _multimod_mm_sink_fixed(SEXP sink, SEXP rhs, SEXP rel) {
   BEGIN_CPP11
-    return cpp11::as_sexp(mm_sink_fixed(cpp11::as_cpp<cpp11::decay_t<sexp>>(sink)));
+    return cpp11::as_sexp(mm_sink_fixed(cpp11::as_cpp<cpp11::decay_t<sexp>>(sink), cpp11::as_cpp<cpp11::decay_t<doubles>>(rhs), cpp11::as_cpp<cpp11::decay_t<double>>(rel)));
   END_CPP11
 }
 // mm_core.cpp
@@ -209,7 +209,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_multimod_mm_scan_open",      (DL_FUNC) &_multimod_mm_scan_open,       5},
     {"_multimod_mm_sink_aggregate", (DL_FUNC) &_multimod_mm_sink_aggregate,  4},
     {"_multimod_mm_sink_close",     (DL_FUNC) &_multimod_mm_sink_close,      1},
-    {"_multimod_mm_sink_fixed",     (DL_FUNC) &_multimod_mm_sink_fixed,      1},
+    {"_multimod_mm_sink_fixed",     (DL_FUNC) &_multimod_mm_sink_fixed,      3},
     {"_multimod_mm_sink_map",       (DL_FUNC) &_multimod_mm_sink_map,        6},
     {"_multimod_mm_sink_open",      (DL_FUNC) &_multimod_mm_sink_open,       4},
     {"_multimod_mm_sink_remap",     (DL_FUNC) &_multimod_mm_sink_remap,      3},

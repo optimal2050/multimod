@@ -454,17 +454,20 @@ list mm_map_resolve(sexp map, integers j) {
 }
 
 // after mm_sink_remap(): the right-hand side shift of every row (NULL when
-// nothing moved) and the entries of the columns fixed at a nonzero value
+// nothing moved) and the entries of the columns fixed at a nonzero value.
+// `rhs` (full index) and `rel`: a remainder that is rounding is settled to
+// zero first (Sink::settle_shift); `settled` counts those rows.
 [[cpp11::register]]
-list mm_sink_fixed(sexp sink) {
+list mm_sink_fixed(sexp sink, doubles rhs, double rel) {
   external_pointer<multimod::Sink> p(sink);
+  double settled = static_cast<double>(p->settle_shift(REAL(rhs), rhs.size(), rel));
   const std::vector<multimod::Entry>& e = p->fixed_entries();
   std::vector<int> row(e.size()), col(e.size());
   std::vector<double> x(e.size());
   for (size_t k = 0; k < e.size(); ++k) { row[k] = e[k].row + 1; col[k] = e[k].col + 1; x[k] = e[k].x; }
   sexp shift = R_NilValue;
   if (!p->row_shift().empty()) shift = dbl_vector(p->row_shift());
-  return writable::list({"shift"_nm = shift, "row"_nm = int_vector(row), "col"_nm = int_vector(col), "x"_nm = dbl_vector(x)});
+  return writable::list({"shift"_nm = shift, "row"_nm = int_vector(row), "col"_nm = int_vector(col), "x"_nm = dbl_vector(x), "settled"_nm = writable::doubles({settled})});
 }
 
 // Write proportional columns on their sum within each block of rows (see

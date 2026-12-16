@@ -173,7 +173,7 @@ fixed_lp <- function(dir, reduce, maximum = FALSE) {
     map <- pm$map
     elim <- pm$eliminated
     ns$mm_sink_remap(sink, map, 1e-12)
-    fx <- ns$mm_sink_fixed(sink)
+    fx <- ns$mm_sink_fixed(sink, as.double(rhs), 1e-12)
     ri$shift <- fx$shift
     fixed <- data.table::data.table(row = fx$row, col = fx$col, coef = fx$x)
     rs <- ns$mm_map_resolve(map, 1:5)
@@ -261,4 +261,37 @@ test_that("the solution and the duals of a fixed column's rows are those of the 
     expect_equal(abs(b$dual$marginal), c(6.2, 6.5, 9, 8, 10))
     expect_equal(b$primal$reduced_cost[1:2], c(0, 0))
   }
+})
+
+# s = a;  t = b;  w = a + b (as stored);  s + t - w = 0: every column is fixed,
+# and what the last row keeps is the rounding of a + b - (a + b)
+test_that("a right-hand side that is rounding of the fixed columns is written as zero", {
+  ns <- asNamespace("multimod")
+  a <- 100000.1; b <- 200000.2; w <- 300000.3
+  res <- a + b - w
+  skip_if(res == 0 || abs(res) < 1e-12, "no rounding remainder on this platform")
+  i <- c(1L, 2L, 3L, 4L, 4L, 4L)
+  j <- c(1L, 2L, 3L, 1L, 2L, 3L)
+  x <- c(1, 1, 1, 1, 1, -1)
+  sense <- rep("==", 4)
+  rhs <- c(a, b, w, 0)
+  run <- function(rel) {
+    dir <- tempfile("mm_settle_"); dir.create(dir); on.exit(unlink(dir, recursive = TRUE))
+    sink <- ns$mm_sink_open(file.path(dir, "parts"), 2L, 4, 3)
+    scan <- ns$mm_scan_open(4, 3, 4L, ifelse(sense == "==" & rhs == 0, 1L, 2L), 1L)
+    ns$mm_scan_attach(scan, sink)
+    ns$mm_scan_add(scan, i, j, x)
+    ns$mm_sink_close(sink)
+    pm <- ns$.mx_presolve_map(scan, sense, rhs, rep(0, 3), rep(Inf, 3), singletons = TRUE)
+    ns$mm_sink_remap(sink, pm$map, 1e-12)
+    fx <- ns$mm_sink_fixed(sink, as.double(rhs), rel)
+    list(settled = fx$settled, left = rhs[4] + fx$shift[4])
+  }
+  on <- run(1e-12)
+  expect_equal(on$settled, 1)
+  expect_identical(on$left, 0)
+  # a remainder that is not rounding stays
+  off <- run(0)
+  expect_equal(off$settled, 0)
+  expect_equal(off$left, -res)
 })

@@ -65,6 +65,11 @@ class Sink {
   // and the rows written as bounds: full-index row, the fixed column, the
   // entry times the factor
   const std::vector<double>& row_shift() const { return shift_; }
+  // A right-hand side the fixed columns leave that is rounding and nothing
+  // else -- below `rel` times the terms it was summed from -- is made
+  // exactly zero: the shift of that row becomes minus its right-hand side.
+  // `rhs`: of the full index, `n` rows. Returns the number of rows settled.
+  int64_t settle_shift(const double* rhs, int64_t n, double rel);
   const std::vector<Entry>& fixed_entries() const { return fixed_; }
   // Columns whose entries within a block of rows are proportional to each
   // other are written there on one new column: z = sum of factor * member,
@@ -116,6 +121,7 @@ class Sink {
   void cut_bounds(const int64_t* col_nnz);
   std::vector<Entry> read_file(const std::string& path) const;
   std::vector<double> shift_;
+  std::vector<double> shift_mag_;
   std::vector<Entry> fixed_;
   void push(int32_t r, int32_t c, double x);
   void open_files();

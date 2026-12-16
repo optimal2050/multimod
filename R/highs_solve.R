@@ -770,8 +770,12 @@ write_mps <- function(model, file, index_dir = dirname(file), lp = NULL,
     # what the columns fixed at a value moved out of the matrix: a shift of
     # the right-hand sides, their entries for the decode, and a constant in
     # the objective
-    fx <- mm_sink_fixed(sink)
+    fx <- mm_sink_fixed(sink, as.double(rhs), ztol)
     shift <- fx$shift
+    if (verbose && fx$settled > 0) {
+      message(format(Sys.time(), "[%H:%M:%S] "), fx$settled,
+              " right-hand side(s) left by fixed columns were rounding and are zero")
+    }
     if (length(fx$row)) fixed <- data.table::data.table(row = fx$row, col = fx$col, coef = fx$x)
     rm(fx)
     if (length(ob$j)) {

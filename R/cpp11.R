@@ -60,8 +60,8 @@ mm_map_resolve <- function(map, j) {
   .Call(`_multimod_mm_map_resolve`, map, j)
 }
 
-mm_sink_fixed <- function(sink) {
-  .Call(`_multimod_mm_sink_fixed`, sink)
+mm_sink_fixed <- function(sink, rhs, rel) {
+  .Call(`_multimod_mm_sink_fixed`, sink, rhs, rel)
 }
 
 mm_sink_aggregate <- function(sink, block, min_len, tol) {
