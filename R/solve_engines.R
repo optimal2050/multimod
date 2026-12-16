@@ -36,7 +36,9 @@
 #' `TimeLimit`), where `cuopt_cli` writes no values. `control$save_warm_start
 #' = TRUE` also returns PDLP's warm-start data as `warm_start.pkl` beside
 #' `sol_file`; `control$warm_start` (a path to such a file) continues from it.
-#' Both run PDLP in its `Stable2` mode, the one cuOpt warm-starts, and without
+#' Both run PDLP in a mode cuOpt warm-starts -- `Fast1` when
+#' `pdlp_solver_mode 3` is asked for in `control$options`, `Stable2`
+#' otherwise -- and without
 #' cuOpt's presolve (unless `control$presolve` is set): the warm-start data
 #' has the size of the problem PDLP solved. Locally and
 #' in WSL the Python is `control$cuopt_python`, else the environment variable
@@ -605,12 +607,14 @@ solve_mps <- function(file, sol_file = NULL, control = list(),
         if (v %in% c("true", "false")) v == "true" else if (!is.na(num)) num else v
     }
   }
-  # PDLP warm-starts in its Stable2 mode only (both runs), and its warm-start
+  # PDLP warm-starts in its Stable2 and Fast1 modes (both runs in the same
+  # one: Fast1 when asked for, Stable2 otherwise), and its warm-start
   # data is sized to the problem PDLP solved: after cuOpt's presolve that is
   # the presolved one, which the next run cannot take. Both runs skip it
   # unless `presolve` is set.
   if (warm) {
-    p$pdlp_solver_mode <- 1L
+    m <- suppressWarnings(as.integer(p$pdlp_solver_mode))
+    p$pdlp_solver_mode <- if (length(m) == 1L && !is.na(m) && m == 3L) 3L else 1L
     if (is.null(control$presolve)) p$presolve <- 0L
   }
   p

@@ -29,6 +29,9 @@
   entries kept in `<base>_fixed`, its reduced cost and the dual of the row
   that fixed it.
 
+* A cuOpt warm start keeps PDLP's Fast1 mode when `control$options` asks for
+  it; any other mode still runs in Stable2.
+
 * `write_mps(singletons = TRUE)` also fixes a column that the rows leave one
   value, in rows of any length, and drops a row that its fixed columns
   already meet.

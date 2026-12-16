@@ -139,3 +139,16 @@ test_that("Julia solves the toy model to the HiGHS objective", {
   expect_identical(j$status_message, "Optimal")
   expect_equal(j$objective, h$objective, tolerance = 1e-8)
 })
+
+test_that("a cuOpt warm start keeps Fast1 and falls back to Stable2 for any other mode", {
+  pp <- function(options = NULL, warm = TRUE) {
+    multimod:::.cuopt_py_params(list(options = options), warm)$pdlp_solver_mode
+  }
+  expect_equal(pp(), 1L)
+  expect_equal(pp("--pdlp_solver_mode 3"), 3L)
+  expect_equal(pp("--pdlp_solver_mode 1"), 1L)
+  expect_equal(pp("--pdlp_solver_mode 4"), 1L)
+  # without a warm start the mode is the caller's
+  expect_equal(pp("--pdlp_solver_mode 4", warm = FALSE), 4)
+  expect_null(pp(warm = FALSE))
+})

@@ -64,7 +64,9 @@ A cuOpt run (any place) can go through cuOpt's Python interface instead of
 the status: at a time limit the current iterate is kept (status
 \code{TimeLimit}), where \code{cuopt_cli} writes no values. \code{control$save_warm_start = TRUE} also returns PDLP's warm-start data as \code{warm_start.pkl} beside
 \code{sol_file}; \code{control$warm_start} (a path to such a file) continues from it.
-Both run PDLP in its \code{Stable2} mode, the one cuOpt warm-starts, and without
+Both run PDLP in a mode cuOpt warm-starts -- \code{Fast1} when
+\verb{pdlp_solver_mode 3} is asked for in \code{control$options}, \code{Stable2}
+otherwise -- and without
 cuOpt's presolve (unless \code{control$presolve} is set): the warm-start data
 has the size of the problem PDLP solved. Locally and
 in WSL the Python is \code{control$cuopt_python}, else the environment variable
