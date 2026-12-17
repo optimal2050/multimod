@@ -2,6 +2,16 @@
 
 ## multimod (development version)
 
+- [`write_mps()`](https://optimal2050.github.io/multimod/r/reference/write_mps.md)
+  also returns the size of the matrix it wrote: `n_rows`, `n_cols` and
+  `nnz`.
+
+- The C++ sources include `<cstddef>` and the other standard headers
+  they use directly, so the package compiles with GCC 11 (Ubuntu 22.04),
+  where `size_t` was not declared
+  ([\#2](https://github.com/optimal2050/multimod/issues/2), reported by
+  [@eddelbuettel](https://github.com/eddelbuettel)).
+
 - `cuopt_watchdog()` and the watchdog it configured are removed: a cuOpt
   solve runs until the solver’s own `time_limit`. The solver’s output is
   kept when `control$log_file` names a file.
@@ -14,6 +24,38 @@
   restores both. Bounds equal within 1e-9 (relative), crossed or not,
   are written as one fixed value; a wider crossing stops the write.
 
+- `write_mps(singletons = TRUE)` also writes as a bound an inequality
+  row that a column fixed at zero leaves with one entry.
+
+- `write_mps(singletons = TRUE)` drops a column fixed at a value other
+  than zero as well, by its own bounds or by a single-entry row: its
+  entries move to the right-hand sides and its cost to the objective’s
+  constant part.
+  [`read_mps_solution()`](https://optimal2050.github.io/multimod/r/reference/read_mps_solution.md)
+  restores its value, the row activities and, from the entries kept in
+  `<base>_fixed`, its reduced cost and the dual of the row that fixed
+  it.
+
+- A cuOpt warm start keeps PDLP’s Fast1 mode when `control$options` asks
+  for it; any other mode still runs in Stable2.
+
+- `write_mps(singletons = TRUE)` also fixes a column that the rows leave
+  one value, in rows of any length, and drops a row that its fixed
+  columns already meet.
+
+- A right-hand side that fixed columns leave as a rounding remainder is
+  written as zero, so a row they empty is no longer reported as
+  unsolvable.
+
+- [`write_mps()`](https://optimal2050.github.io/multimod/r/reference/write_mps.md)
+  gains `aggregate`: with `stream = TRUE` and `presolve = TRUE`, columns
+  that are proportional to each other within a block of rows (the rows
+  of an equation that share every index but the last) are written there
+  on one new column, their weighted sum.
+  [`read_mps_solution()`](https://optimal2050.github.io/multimod/r/reference/read_mps_solution.md)
+  leaves the new columns and rows out; values, duals and reduced costs
+  are unchanged.
+
 - `write_mps(stream = TRUE)` writes `<base>_symbols.csv`: the parameters
   and mappings read, and the rows and columns built.
 
@@ -23,6 +65,8 @@
   column of a tuple whose definition does not imply the lower bound.
 
 ## multimod 0.6.0
+
+CRAN release: 2026-12-09
 
 First CRAN release. The changes are listed against 0.0.1, the GitHub
 release of June 2025, which read GAMS and rendered models to LaTeX and

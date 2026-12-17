@@ -136,7 +136,9 @@ WSL's default user and <code>cuopt_cli</code> on its <code>PATH</code>.</p>
 the status: at a time limit the current iterate is kept (status
 <code>TimeLimit</code>), where <code>cuopt_cli</code> writes no values. <code>control$save_warm_start = TRUE</code> also returns PDLP's warm-start data as <code>warm_start.pkl</code> beside
 <code>sol_file</code>; <code>control$warm_start</code> (a path to such a file) continues from it.
-Both run PDLP in its <code>Stable2</code> mode, the one cuOpt warm-starts, and without
+Both run PDLP in a mode cuOpt warm-starts – <code>Fast1</code> when
+<code>pdlp_solver_mode 3</code> is asked for in <code>control$options</code>, <code>Stable2</code>
+otherwise – and without
 cuOpt's presolve (unless <code>control$presolve</code> is set): the warm-start data
 has the size of the problem PDLP solved. Locally and
 in WSL the Python is <code>control$cuopt_python</code>, else the environment variable
@@ -161,7 +163,7 @@ is written beside <code>sol_file</code>.</p>
 <span class="r-in"><span><span class="op">}</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> WARNING: Column names are not present, or contain duplicates: using names with prefix "c", beginning with suffix 0</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> WARNING: Row    names are not present, or contain duplicates: using names with prefix "r", beginning with suffix 0</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> Writing the model to C:\Users\admin\AppData\Local\Temp\RtmpYbIGfY\mps-dc888a67ba/toy.mps</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> Writing the model to C:\Users\admin\AppData\Local\Temp\RtmpuKWWsu\mps-ff6c35ff2b90/toy.mps</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>        j symbol     i1     i2    lo    up    vtype     value reduced_cost</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>    &lt;int&gt; &lt;char&gt; &lt;char&gt; &lt;char&gt; &lt;num&gt; &lt;num&gt;   &lt;char&gt;     &lt;num&gt;        &lt;num&gt;</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 1:     1   vCap   coal  north     0   Inf positive    0.0000            0</span>

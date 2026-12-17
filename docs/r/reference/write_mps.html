@@ -82,7 +82,8 @@ so a solution vector returned by a remote solver can be interpreted.</p>
 <span>  stream <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  buckets <span class="op">=</span> <span class="fl">64L</span>,</span>
 <span>  substitute <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/options.html" class="external-link">getOption</a></span><span class="op">(</span><span class="st">"multimod.substitute"</span><span class="op">)</span>,</span>
-<span>  singletons <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/options.html" class="external-link">getOption</a></span><span class="op">(</span><span class="st">"multimod.presolve_singletons"</span>, <span class="cn">FALSE</span><span class="op">)</span></span>
+<span>  singletons <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/options.html" class="external-link">getOption</a></span><span class="op">(</span><span class="st">"multimod.presolve_singletons"</span>, <span class="cn">FALSE</span><span class="op">)</span>,</span>
+<span>  aggregate <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/options.html" class="external-link">getOption</a></span><span class="op">(</span><span class="st">"multimod.presolve_aggregate"</span>, <span class="cn">FALSE</span><span class="op">)</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -167,15 +168,40 @@ Defaults to <code>getOption("multimod.substitute")</code>.</p></dd>
 <dt id="arg-singletons">singletons<a class="anchor" aria-label="anchor" href="#arg-singletons"></a></dt>
 <dd><p>Logical; with <code>stream = TRUE</code> and <code>presolve = TRUE</code>, a
 row left with a single entry is written as a bound on its column and
-dropped, and a column the bounds fix at zero is dropped with its entries.
-<code><a href="read_mps_solution.html">read_mps_solution()</a></code> returns such a column as 0 and such a row with the
-activity its column gives it; the row has no dual. Defaults to
+dropped, and a column the bounds fix at one value is dropped, its entries
+moving to the right-hand sides and its cost to the objective's constant
+part. <code><a href="read_mps_solution.html">read_mps_solution()</a></code> returns such a column at its value and such
+a row with its activity; the row's dual is the reduced cost its bound
+left on the column. The reduced cost of a column fixed at a value other
+than zero is rebuilt from its entries, kept beside the index tables
+(<code>&lt;base&gt;_fixed</code>); a column fixed at zero has none. A column that the
+rows leave one value is fixed the same way, in rows of any length:
+every column of a row whose terms can only meet it at their bounds, and
+the last free column of a row whose others are fixed. A row all of
+whose columns are fixed at values that meet it is dropped. Defaults to
 <code>getOption("multimod.presolve_singletons", FALSE)</code>.</p></dd>
+
+
+<dt id="arg-aggregate">aggregate<a class="anchor" aria-label="anchor" href="#arg-aggregate"></a></dt>
+<dd><p>Logical; with <code>stream = TRUE</code> and <code>presolve = TRUE</code>,
+columns whose entries are proportional to each other within a block of
+rows are written there on one new column, their weighted sum, which one
+new equality row defines. A block is the rows of an equation that share
+every index but the last. The capacities of several vintages of one
+plant, which enter every hour of a balance with the same profile, are
+the case it is meant for. The new columns and rows follow the LP's own in
+the file and are listed in <code>&lt;base&gt;_aggregated</code>; <code><a href="read_mps_solution.html">read_mps_solution()</a></code>
+leaves them out, and the values, duals and reduced costs of the LP's own
+rows and columns are unchanged. A column's entries in a block are
+compared when there are at least <code>getOption("multimod.aggregate_min", 8L)</code> of them, and count as proportional within the relative tolerance
+<code>getOption("multimod.aggregate_tol", 1e-12)</code>. Defaults to
+<code>getOption("multimod.presolve_aggregate", FALSE)</code>.</p></dd>
 
 </dl></div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
-    <p>Invisibly, a list of the paths written.</p>
+    <p>Invisibly, a list of the paths written (<code>mps</code>, <code>col_index</code>,
+<code>row_index</code>) and the size of the matrix (<code>n_rows</code>, <code>n_cols</code>, <code>nnz</code>).</p>
     </div>
     <div class="section level2">
     <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
@@ -194,7 +220,7 @@ cannot be mapped back to model symbols.</p>
 <span class="r-in"><span><span class="op">}</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> WARNING: Column names are not present, or contain duplicates: using names with prefix "c", beginning with suffix 0</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> WARNING: Row    names are not present, or contain duplicates: using names with prefix "r", beginning with suffix 0</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> Writing the model to C:\Users\admin\AppData\Local\Temp\RtmpYbIGfY\mps-dc8846a56083/toy.mps</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> Writing the model to C:\Users\admin\AppData\Local\Temp\RtmpuKWWsu\mps-ff6c4fd443d7/toy.mps</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] "toy.mps"           "toy_col_index.csv" "toy_dim_names.csv"</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [4] "toy_row_index.csv"</span>
 </code></pre></div>

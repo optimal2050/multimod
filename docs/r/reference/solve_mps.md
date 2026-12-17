@@ -88,8 +88,9 @@ whatever the status: at a time limit the current iterate is kept (status
 `TimeLimit`), where `cuopt_cli` writes no values.
 `control$save_warm_start = TRUE` also returns PDLP's warm-start data as
 `warm_start.pkl` beside `sol_file`; `control$warm_start` (a path to such
-a file) continues from it. Both run PDLP in its `Stable2` mode, the one
-cuOpt warm-starts, and without cuOpt's presolve (unless
+a file) continues from it. Both run PDLP in a mode cuOpt warm-starts –
+`Fast1` when `pdlp_solver_mode 3` is asked for in `control$options`,
+`Stable2` otherwise – and without cuOpt's presolve (unless
 `control$presolve` is set): the warm-start data has the size of the
 problem PDLP solved. Locally and in WSL the Python is
 `control$cuopt_python`, else the environment variable
@@ -115,7 +116,7 @@ if (requireNamespace("highs", quietly = TRUE)) {
 }
 #> WARNING: Column names are not present, or contain duplicates: using names with prefix "c", beginning with suffix 0
 #> WARNING: Row    names are not present, or contain duplicates: using names with prefix "r", beginning with suffix 0
-#> Writing the model to C:\Users\admin\AppData\Local\Temp\RtmpYbIGfY\mps-dc888a67ba/toy.mps
+#> Writing the model to C:\Users\admin\AppData\Local\Temp\RtmpuKWWsu\mps-ff6c35ff2b90/toy.mps
 #>        j symbol     i1     i2    lo    up    vtype     value reduced_cost
 #>    <int> <char> <char> <char> <num> <num>   <char>     <num>        <num>
 #> 1:     1   vCap   coal  north     0   Inf positive    0.0000            0

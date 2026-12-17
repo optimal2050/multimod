@@ -20,7 +20,8 @@ write_mps(
   stream = FALSE,
   buckets = 64L,
   substitute = getOption("multimod.substitute"),
-  singletons = getOption("multimod.presolve_singletons", FALSE)
+  singletons = getOption("multimod.presolve_singletons", FALSE),
+  aggregate = getOption("multimod.presolve_aggregate", FALSE)
 )
 ```
 
@@ -113,15 +114,43 @@ write_mps(
 
   Logical; with `stream = TRUE` and `presolve = TRUE`, a row left with a
   single entry is written as a bound on its column and dropped, and a
-  column the bounds fix at zero is dropped with its entries.
+  column the bounds fix at one value is dropped, its entries moving to
+  the right-hand sides and its cost to the objective's constant part.
   [`read_mps_solution()`](https://optimal2050.github.io/multimod/r/reference/read_mps_solution.md)
-  returns such a column as 0 and such a row with the activity its column
-  gives it; the row has no dual. Defaults to
+  returns such a column at its value and such a row with its activity;
+  the row's dual is the reduced cost its bound left on the column. The
+  reduced cost of a column fixed at a value other than zero is rebuilt
+  from its entries, kept beside the index tables (`<base>_fixed`); a
+  column fixed at zero has none. A column that the rows leave one value
+  is fixed the same way, in rows of any length: every column of a row
+  whose terms can only meet it at their bounds, and the last free column
+  of a row whose others are fixed. A row all of whose columns are fixed
+  at values that meet it is dropped. Defaults to
   `getOption("multimod.presolve_singletons", FALSE)`.
+
+- aggregate:
+
+  Logical; with `stream = TRUE` and `presolve = TRUE`, columns whose
+  entries are proportional to each other within a block of rows are
+  written there on one new column, their weighted sum, which one new
+  equality row defines. A block is the rows of an equation that share
+  every index but the last. The capacities of several vintages of one
+  plant, which enter every hour of a balance with the same profile, are
+  the case it is meant for. The new columns and rows follow the LP's own
+  in the file and are listed in `<base>_aggregated`;
+  [`read_mps_solution()`](https://optimal2050.github.io/multimod/r/reference/read_mps_solution.md)
+  leaves them out, and the values, duals and reduced costs of the LP's
+  own rows and columns are unchanged. A column's entries in a block are
+  compared when there are at least
+  `getOption("multimod.aggregate_min", 8L)` of them, and count as
+  proportional within the relative tolerance
+  `getOption("multimod.aggregate_tol", 1e-12)`. Defaults to
+  `getOption("multimod.presolve_aggregate", FALSE)`.
 
 ## Value
 
-Invisibly, a list of the paths written.
+Invisibly, a list of the paths written (`mps`, `col_index`, `row_index`)
+and the size of the matrix (`n_rows`, `n_cols`, `nnz`).
 
 ## Details
 
@@ -140,7 +169,7 @@ if (requireNamespace("highs", quietly = TRUE)) {
 }
 #> WARNING: Column names are not present, or contain duplicates: using names with prefix "c", beginning with suffix 0
 #> WARNING: Row    names are not present, or contain duplicates: using names with prefix "r", beginning with suffix 0
-#> Writing the model to C:\Users\admin\AppData\Local\Temp\RtmpYbIGfY\mps-dc8846a56083/toy.mps
+#> Writing the model to C:\Users\admin\AppData\Local\Temp\RtmpuKWWsu\mps-ff6c4fd443d7/toy.mps
 #> [1] "toy.mps"           "toy_col_index.csv" "toy_dim_names.csv"
 #> [4] "toy_row_index.csv"
 ```

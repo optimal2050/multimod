@@ -57,13 +57,21 @@
 
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="development version" id="multimod-development-version">multimod (development version)<a class="anchor" aria-label="anchor" href="#multimod-development-version"></a></h2>
-<ul><li><p><code>cuopt_watchdog()</code> and the watchdog it configured are removed: a cuOpt solve runs until the solver’s own <code>time_limit</code>. The solver’s output is kept when <code>control$log_file</code> names a file.</p></li>
+<ul><li><p><code><a href="../reference/write_mps.html">write_mps()</a></code> also returns the size of the matrix it wrote: <code>n_rows</code>, <code>n_cols</code> and <code>nnz</code>.</p></li>
+<li><p>The C++ sources include <code>&lt;cstddef&gt;</code> and the other standard headers they use directly, so the package compiles with GCC 11 (Ubuntu 22.04), where <code>size_t</code> was not declared (<a href="https://github.com/optimal2050/multimod/issues/2" class="external-link">#2</a>, reported by <a href="https://github.com/eddelbuettel" class="external-link">@eddelbuettel</a>).</p></li>
+<li><p><code>cuopt_watchdog()</code> and the watchdog it configured are removed: a cuOpt solve runs until the solver’s own <code>time_limit</code>. The solver’s output is kept when <code>control$log_file</code> names a file.</p></li>
 <li><p><code><a href="../reference/write_mps.html">write_mps()</a></code> gains <code>singletons</code>: with <code>stream = TRUE</code> and <code>presolve = TRUE</code> a row left with one entry is written as a bound on its column, and a column the bounds fix at zero is dropped. <code><a href="../reference/read_mps_solution.html">read_mps_solution()</a></code> restores both. Bounds equal within 1e-9 (relative), crossed or not, are written as one fixed value; a wider crossing stops the write.</p></li>
+<li><p><code>write_mps(singletons = TRUE)</code> also writes as a bound an inequality row that a column fixed at zero leaves with one entry.</p></li>
+<li><p><code>write_mps(singletons = TRUE)</code> drops a column fixed at a value other than zero as well, by its own bounds or by a single-entry row: its entries move to the right-hand sides and its cost to the objective’s constant part. <code><a href="../reference/read_mps_solution.html">read_mps_solution()</a></code> restores its value, the row activities and, from the entries kept in <code>&lt;base&gt;_fixed</code>, its reduced cost and the dual of the row that fixed it.</p></li>
+<li><p>A cuOpt warm start keeps PDLP’s Fast1 mode when <code>control$options</code> asks for it; any other mode still runs in Stable2.</p></li>
+<li><p><code>write_mps(singletons = TRUE)</code> also fixes a column that the rows leave one value, in rows of any length, and drops a row that its fixed columns already meet.</p></li>
+<li><p>A right-hand side that fixed columns leave as a rounding remainder is written as zero, so a row they empty is no longer reported as unsolvable.</p></li>
+<li><p><code><a href="../reference/write_mps.html">write_mps()</a></code> gains <code>aggregate</code>: with <code>stream = TRUE</code> and <code>presolve = TRUE</code>, columns that are proportional to each other within a block of rows (the rows of an equation that share every index but the last) are written there on one new column, their weighted sum. <code><a href="../reference/read_mps_solution.html">read_mps_solution()</a></code> leaves the new columns and rows out; values, duals and reduced costs are unchanged.</p></li>
 <li><p><code>write_mps(stream = TRUE)</code> writes <code>&lt;base&gt;_symbols.csv</code>: the parameters and mappings read, and the rows and columns built.</p></li>
 <li><p><code>write_mps(substitute = )</code> checks a sample of each definition against its equation after writing (<code>options(multimod.subst_check = )</code>), counts zero-defined tuples in <code>manifest.csv</code>, and keeps the row and column of a tuple whose definition does not imply the lower bound.</p></li>
 </ul></div>
     <div class="section level2">
-<h2 class="pkg-version" data-toc-text="0.6.0" id="multimod-060">multimod 0.6.0<a class="anchor" aria-label="anchor" href="#multimod-060"></a></h2>
+<h2 class="pkg-version" data-toc-text="0.6.0" id="multimod-060">multimod 0.6.0<a class="anchor" aria-label="anchor" href="#multimod-060"></a></h2><p class="text-muted">CRAN release: 2026-12-09</p>
 <p>First CRAN release. The changes are listed against 0.0.1, the GitHub release of June 2025, which read GAMS and rendered models to LaTeX and back to GAMS.</p>
 <div class="section level3">
 <h3 id="breaking-changes-0-6-0">Breaking changes<a class="anchor" aria-label="anchor" href="#breaking-changes-0-6-0"></a></h3>
