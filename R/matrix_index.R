@@ -33,7 +33,92 @@
   if (!is.null(domain$name)) {
     return(domain$name)
   }
+  base <- .domain_maps(domain)
+  if (length(base)) {
+    return(base[[1]]$name)
+  }
   NA_character_
+}
+
+#' The mappings of a domain that is a mapping or mappings joined by `and`
+#'
+#' `m(tech, year) and f(wyear, year)`: the first mapping is the base, whose
+#' tuples index the symbol; each further one filters them. Any other
+#' expression is not such a domain and gives `NULL`.
+#' @return A list of mapping reference nodes, the base first, or `NULL`.
+#' @keywords internal
+#' @noRd
+.domain_maps <- function(domain) {
+  if (is.null(domain) || is.character(domain)) {
+    return(NULL)
+  }
+  if (inherits(domain, "mm_mapping")) {
+    return(list(domain))
+  }
+  if (identical(domain$op, "and")) {
+    l <- .domain_maps(domain$lhs)
+    r <- .domain_maps(domain$rhs)
+    if (is.null(l) || is.null(r)) {
+      return(NULL)
+    }
+    return(c(l, r))
+  }
+  NULL
+}
+
+#' The mapping reference that indexes a symbol: the base of its domain
+#' @keywords internal
+#' @noRd
+.domain_base <- function(domain) {
+  m <- .domain_maps(domain)
+  if (length(m)) m[[1]] else domain
+}
+
+#' Keep the tuples of a symbol that a filter mapping holds
+#'
+#' @param tp The symbol's tuples, one column per dimension.
+#' @param idx The index name of each column of `tp`.
+#' @param fmap The filter mapping's name.
+#' @param fdims The index names the filter binds, in its own column order.
+#' @keywords internal
+#' @noRd
+.filter_tuples <- function(model, tp, idx, fmap, fdims, codes = NULL, name = "") {
+  pos <- match(fdims, idx)
+  if (anyNA(pos)) {
+    stop("'", name, "': the filter '", fmap, "' binds ", paste(fdims[is.na(pos)], collapse = ", "),
+      ", which is not an index of the symbol.",
+      call. = FALSE
+    )
+  }
+  ft <- .domain_tuples(model, fmap, codes)
+  if (!nrow(ft) || !nrow(tp)) {
+    return(tp[0])
+  }
+  key <- paste0(".f", seq_along(pos))
+  flt <- vector("list", length(pos))
+  own <- vector("list", length(pos))
+  for (k in seq_along(pos)) {
+    a <- tp[[pos[k]]]
+    b <- ft[[k]]
+    if (isTRUE(attr(a, "mx_coded"))) {
+      own[[k]] <- as.integer(a)
+      flt[[k]] <- as.integer(.mx_code_in(codes, b))
+    } else {
+      own[[k]] <- as.character(a)
+      flt[[k]] <- if (isTRUE(attr(b, "mx_coded"))) codes$levels[b] else as.character(b)
+    }
+  }
+  names(own) <- key
+  names(flt) <- key
+  hit <- data.table::setDT(own)[unique(data.table::setDT(flt)), on = key, which = TRUE, nomatch = NULL]
+  keep <- sort(hit)
+  out <- lapply(tp, function(x) {
+    y <- x[keep]
+    if (isTRUE(attr(x, "mx_coded"))) data.table::setattr(y, "mx_coded", TRUE)
+    y
+  })
+  data.table::setDT(out)
+  out
 }
 
 #' Tuple table for a symbol's domain mapping
@@ -82,8 +167,9 @@
     return(tp)
   }
   extra <- .extra_dims(sym, ncol(tp), name, domain_name)
+  filters <- .symbol_filters(model, sym)
   if (!length(extra)) {
-    return(tp)
+    return(.apply_filters(model, tp, sym, extra, filters, codes, name))
   }
   cols <- as.list(tp)
   for (s in extra) {
@@ -105,7 +191,47 @@
   }
   names(cols) <- make.unique(names(cols))
   data.table::setDT(cols)
-  cols
+  .apply_filters(model, cols, sym, extra, filters, codes, name)
+}
+
+#' The filters of a symbol: mappings joined to its domain by `and`, and those
+#' a variable names in `domain_filter`
+#' @return A list of `list(map =, dims =)`; `dims` are index names for a
+#'   domain filter and set names for a `domain_filter`.
+#' @keywords internal
+#' @noRd
+.symbol_filters <- function(model, sym) {
+  out <- list()
+  maps <- .domain_maps(sym$domain)
+  for (m in maps[-1]) {
+    out[[length(out) + 1L]] <- list(map = m$name, dims = .mx_ref_dims(m), by = "index")
+  }
+  for (f in as.character(sym$domain_filter)) {
+    mp <- model$mappings[[f]]
+    if (is.null(mp)) stop("Filter mapping '", f, "' is not defined in the model.", call. = FALSE)
+    out[[length(out) + 1L]] <- list(map = f, dims = get_dim_names(mp$dims), by = "set")
+  }
+  out
+}
+
+#' @keywords internal
+#' @noRd
+.apply_filters <- function(model, tp, sym, extra, filters, codes, name) {
+  if (!length(filters) || !nrow(tp)) {
+    return(tp)
+  }
+  decl <- tryCatch(get_dim_names(sym$dims), error = function(e) character())
+  base <- .domain_base(sym$domain)
+  ref <- if (is.list(base)) .mx_ref_dims(base) else character()
+  for (f in filters) {
+    # an equation's filter names its indices as the definition does; a
+    # variable's names the sets it is declared over
+    idx <- if (identical(f$by, "index") && length(ref)) c(ref, extra) else decl
+    if (length(idx) != ncol(tp)) idx <- decl
+    tp <- .filter_tuples(model, tp, idx, f$map, f$dims, codes, name)
+    if (!nrow(tp)) break
+  }
+  tp
 }
 
 #' The declared dimensions of a symbol that its mapping does not bind

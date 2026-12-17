@@ -176,3 +176,57 @@ test_that("the streamed writer writes the same problem", {
   # one N row for the objective beside the constraint rows
   expect_equal(cols - rows - 1L, nrow(ref$A) + 1L)
 })
+
+# A filter mapping: the symbol's tuples are those of its mapping, crossed with
+# the further sets, that the filter holds. Here the second operating case does
+# not exist in the north.
+ded_gated <- function(full) {
+  m <- ded_model(full)
+  gate <- data.frame(region = c("north", "south", "south"), w = c("w1", "w1", "w2"))
+  m$mappings$mGate <- new_mapping("mGate", dims = c("region", "w"), data = gate)
+  if (full) {
+    trw <- as.data.frame(m$mappings$mTRW$data)
+    m$mappings$mTRW$data <- merge(trw, gate, by = c("region", "w"))[, names(trw)]
+    m$mappings$mRW$data <- gate
+    return(m)
+  }
+  m$variables$vGen$domain_filter <- "mGate"
+  gated <- function(base) {
+    ast_expression("and", base, ast_mapping("mGate", dims = ast_dims("region", "w")))
+  }
+  m$equations$eqCapLim$domain <- gated(m$equations$eqCapLim$domain)
+  m$equations$eqDemand$domain <- gated(m$equations$eqDemand$domain)
+  m
+}
+
+test_that("a filter mapping keeps the tuples it holds", {
+  short_c <- build_col_index(ded_gated(FALSE))
+  full_c <- build_col_index(ded_gated(TRUE))
+  expect_equal(sum(short_c$symbol == "vGen"), 9L)
+  expect_setequal(short_c$name, full_c$name)
+  short_r <- build_row_index(ded_gated(FALSE))
+  full_r <- build_row_index(ded_gated(TRUE))
+  expect_equal(sum(short_r$symbol == "eqCapLim"), 9L)
+  expect_equal(sum(short_r$symbol == "eqDemand"), 3L)
+  expect_setequal(short_r$name, full_r$name)
+})
+
+test_that("the filtered LP equals the one written out, on both engines", {
+  skip_if_not_installed("highs")
+  short <- solve_highs(ded_gated(FALSE), attach = FALSE)
+  full <- solve_highs(ded_gated(TRUE), attach = FALSE)
+  expect_identical(short$status, full$status)
+  expect_equal(short$objective, full$objective, tolerance = 1e-9)
+  ref <- model_to_lp(ded_gated(TRUE))
+  op <- options(multimod.engine = "native")
+  on.exit(options(op), add = TRUE)
+  nat <- model_to_lp(ded_gated(FALSE))
+  expect_equal(dim(nat$A), dim(ref$A))
+  expect_equal(length(nat$A@x), length(ref$A@x))
+})
+
+test_that("a filter that binds an index the symbol lacks is refused", {
+  m <- ded_gated(FALSE)
+  m$variables$vCap$domain_filter <- "mGate"
+  expect_error(build_col_index(m), "not an index of the symbol")
+})

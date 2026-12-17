@@ -572,7 +572,7 @@ validate.mm_variable <- function(x, context = NULL, stop_on_error = TRUE, recurs
   field_check <- check_named_fields(
     x,
     required_fields = c("name", "dims"),
-    optional_fields = c("desc", "active_dims", "domain", "vtype", "bounds", "comment", "data"),
+    optional_fields = c("desc", "active_dims", "domain", "domain_filter", "vtype", "bounds", "comment", "data"),
     context = context,
     detailed_report = detailed_report
   )

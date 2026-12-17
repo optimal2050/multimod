@@ -1776,7 +1776,7 @@ NULL
 #' @keywords internal
 #' @noRd
 .mx_eq_dims <- function(eq) {
-  dims <- .mx_ref_dims(eq$domain)
+  dims <- .mx_ref_dims(.domain_base(eq$domain))
   if (length(dims)) {
     # dimensions declared beyond those the mapping binds keep their declared
     # names (`.symbol_tuples()`)

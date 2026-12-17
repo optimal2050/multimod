@@ -3,6 +3,10 @@
 * A variable or equation declared over more dimensions than its mapping has
   takes the further ones from their sets; one declared over fewer is an error.
 
+* An equation domain that joins mappings with `and` takes its rows from the
+  first and keeps those the others hold; a variable does the same with the
+  mappings named in `domain_filter`.
+
 * `write_mps()` also returns the size of the matrix it wrote: `n_rows`,
   `n_cols` and `nnz`.
 
