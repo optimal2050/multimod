@@ -1,5 +1,8 @@
 # multimod (development version)
 
+* A variable or equation declared over more dimensions than its mapping has
+  takes the further ones from their sets; one declared over fewer is an error.
+
 * `write_mps()` also returns the size of the matrix it wrote: `n_rows`,
   `n_cols` and `nnz`.
 

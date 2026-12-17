@@ -60,6 +60,74 @@
   data.table::as.data.table(d)
 }
 
+#' Tuples of a symbol gated by a mapping, over all the symbol's dimensions
+#'
+#' A symbol may be declared over more dimensions than its mapping binds:
+#' `v(tech, region, year, timeslice, wyear)` gated by
+#' `m(tech, region, year, timeslice)`. The mapping binds the leading
+#' dimensions, by position; each further one runs over every member of its
+#' set, so the mapping's tuples are crossed with those sets. A symbol declared
+#' over fewer dimensions than its mapping has is refused: its references
+#' could not name a single column.
+#'
+#' @param sym The variable or equation node (`$dims` is its declaration).
+#' @param name Its name, for the message.
+#' @return The tuple table, one column per declared dimension. Zero rows when
+#'   the mapping or one of the further sets is empty.
+#' @keywords internal
+#' @noRd
+.symbol_tuples <- function(model, sym, name, domain_name, codes = NULL) {
+  tp <- .domain_tuples(model, domain_name, codes)
+  if (!nrow(tp)) {
+    return(tp)
+  }
+  extra <- .extra_dims(sym, ncol(tp), name, domain_name)
+  if (!length(extra)) {
+    return(tp)
+  }
+  cols <- as.list(tp)
+  for (s in extra) {
+    d <- tryCatch(get_data(model, s, type = "set"), error = function(e) NULL)
+    v <- if (is.data.frame(d)) d[[1]] else d
+    if (is.null(v) || !length(v)) {
+      return(data.table::data.table())
+    }
+    m <- length(v)
+    n <- length(cols[[1]])
+    cols <- lapply(cols, function(x) {
+      y <- rep(x, each = m)
+      # `rep()` drops the mark of a column already in the build's codes
+      if (isTRUE(attr(x, "mx_coded"))) data.table::setattr(y, "mx_coded", TRUE)
+      y
+    })
+    cols[[length(cols) + 1L]] <- rep(as.character(v), times = n)
+    names(cols)[length(cols)] <- s
+  }
+  names(cols) <- make.unique(names(cols))
+  data.table::setDT(cols)
+  cols
+}
+
+#' The declared dimensions of a symbol that its mapping does not bind
+#' @param width The number of columns of the mapping.
+#' @return Their names, in declaration order; `character()` when the two agree
+#'   or the symbol carries no declaration.
+#' @keywords internal
+#' @noRd
+.extra_dims <- function(sym, width, name = "", domain_name = "") {
+  decl <- tryCatch(get_dim_names(sym$dims), error = function(e) character())
+  if (!length(decl) || anyNA(decl) || !all(nzchar(decl)) || length(decl) == width) {
+    return(character())
+  }
+  if (length(decl) < width) {
+    stop("'", name, "' is declared over ", length(decl), " dimension(s) but its ",
+      "mapping '", domain_name, "' has ", width, ".",
+      call. = FALSE
+    )
+  }
+  decl[seq.int(width + 1L, length(decl))]
+}
+
 #' Block for a symbol with no domain: exactly one scalar row/column
 #' Index tuples for a symbol declared over plain sets
 #'
@@ -246,7 +314,7 @@ build_col_index <- function(model, verbose = FALSE, names = TRUE, codes = FALSE,
         data.table::setattr(blk, "dim_names", real)
       }
     } else {
-      tp <- .domain_tuples(model, dn, codes)
+      tp <- .symbol_tuples(model, v, nm, dn, codes)
       if (!nrow(tp)) { # empty map -> no columns at all
         if (verbose) message(sprintf("  %-30s %8d  (empty map %s)", nm, 0L, dn))
         next
@@ -392,7 +460,7 @@ build_row_index <- function(model, verbose = FALSE, names = TRUE, codes = FALSE,
         if (!nrow(blk)) next
       }
     } else {
-      tp <- .domain_tuples(model, dn, codes)
+      tp <- .symbol_tuples(model, e, nm, dn, codes)
       if (!nrow(tp)) { # empty map -> no rows at all
         if (verbose) message(sprintf("  %-30s %8d  (empty map %s)", nm, 0L, dn))
         next

@@ -74,7 +74,7 @@
     # no domain and no dims: a scalar definition over one empty tuple
     scalar <- is.na(dn) && !length(dims)
     if (is.na(dn) && !scalar) stop("substitute: '", en, "' has no domain mapping.", call. = FALSE)
-    tp <- if (scalar) NULL else .domain_tuples(model, dn, codes)
+    tp <- if (scalar) NULL else .symbol_tuples(model, eq, en, dn, codes)
     if (!scalar && !nrow(tp)) next # no rows: nothing to substitute
     vars <- c(.mx_ast_vars(eq$lhs), .mx_ast_vars(eq$rhs))
     vn <- vapply(vars, function(v) v$name, character(1))

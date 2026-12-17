@@ -1778,7 +1778,9 @@ NULL
 .mx_eq_dims <- function(eq) {
   dims <- .mx_ref_dims(eq$domain)
   if (length(dims)) {
-    return(dims)
+    # dimensions declared beyond those the mapping binds keep their declared
+    # names (`.symbol_tuples()`)
+    return(c(dims, .extra_dims(eq, length(dims), eq$name)))
   }
   decl <- if (is.null(eq$dims)) {
     character()
